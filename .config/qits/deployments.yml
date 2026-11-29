@@ -82,8 +82,9 @@ resources: postgresql:db, postgresql:eventstream:qits_system_eventstream, idp:cl
 #   - the platform host's own runner (target `localhost`), on qits-private with the VIP first since
 #     qits-2775;
 #   - qits-network-access's node-join registration check (checkTargetRegistration), from
-#     qits-private once qits-2740 has made it private. Until then a NEW node's join answers 503;
-#     joined nodes never call it again.
+#     qits-private: network-access sits on both networks (`exposure: both`, qits-2819) until
+#     qits-2740 makes it private. Without either, a NEW node's join answers 503; joined nodes never
+#     call it again.
 # What it dials itself (idp, qits-events, observability, the host's docker socket) keeps working
 # from qits-private: through docker_gwbridge while those are public, on qits-private once they are
 # not. The public edge answers `system` as withdrawn (421), and HostRecords rewrites
