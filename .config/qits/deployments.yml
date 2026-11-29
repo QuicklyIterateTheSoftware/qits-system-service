@@ -68,6 +68,39 @@ resources: postgresql:db, postgresql:eventstream:qits_system_eventstream, idp:cl
 # `groups[]=${DOCKER_GID}`, because the socket is root:docker 0660 and this image runs as uid 1001.
 # Without both, the CLI is present and every call is a permission denial.
 
+# PRIVATE (qits-2742, umbrella qits-2737): served by qits-edge-private and qits-edge-overlay only,
+# reached through the WireGuard tunnel or the qits-private overlay. A service sits on exactly one
+# network (qits-2174), and this one was the last control plane on the public internet: a stolen
+# bearer drove every target's docker socket from anywhere. Every caller now reaches it through the
+# private edge:
+#   - qits-ci, qits-agents, qits-projects, qits-workspaces and qits-maintenance (qits.system.url),
+#     the MCP service and the landing app's System page, all on qits-private, through the VIP;
+#   - the `qits targets` CLI: on a workstation through the network-access companion, in a container
+#     through the VIP;
+#   - remote runners (workstation, ws-proof): their control socket, wss://system.qits.<domain>,
+#     through the node tunnel, 100.96.0.1 first in their resolvers (qits-2090);
+#   - the platform host's own runner (target `localhost`), on qits-private with the VIP first since
+#     qits-2775;
+#   - qits-network-access's node-join registration check (checkTargetRegistration), from
+#     qits-private once qits-2740 has made it private. Until then a NEW node's join answers 503;
+#     joined nodes never call it again.
+# What it dials itself (idp, qits-events, observability, the host's docker socket) keeps working
+# from qits-private: through docker_gwbridge while those are public, on qits-private once they are
+# not. The public edge answers `system` as withdrawn (421), and HostRecords rewrites
+# system.qits.<domain> to the tunnel address; never write that record by hand.
+#
+# A NEW TARGET WITHOUT A TUNNEL can no longer fetch install.sh nor join the network from the public
+# internet. It joins by hand until onboarding (qits-2749) exists: README "Installing a target without
+# a tunnel". The install line itself is unchanged.
+#
+# Both databases, qits_system and qits_system_eventstream, move to the private Postgres,
+# qits-oci-postgresql-private, with their data, verified, at the first deploy that carries this line
+# (qits-2175); the service is down for the copy, and every target's control socket and every new
+# lease wait for those minutes. The docker-socket bind and its group do not change.
+#
+# Revert: delete this line, which moves the service and both databases back to the public side.
+exposure: private
+
 # The readiness endpoint the deployer's health gate curls. The convention derives it from the
 # repository name and would land on exactly this path; it is written out because a probe that 404s
 # fails a deployment for a reason nobody would look for in a config file.

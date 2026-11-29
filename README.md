@@ -8,6 +8,10 @@ client at `/` on its own host, `system.<env>.<domain>`, with its API at `/system
 at `/system/q/health/ready`. The machine surface keeps its segment and is path-routed on every host,
 so the client's same-origin calls and its terminal socket dial are unchanged by the move.
 
+Only the private edge serves it (`exposure: private`, qits-2742): callers reach it through the
+tunnel or the qits-private overlay. A new target that has no tunnel yet runs its install line as in
+[Installing a target without a tunnel](#installing-a-target-without-a-tunnel).
+
 ## What it does
 
 | Question | Where the answer comes from |
@@ -362,6 +366,45 @@ outside their caps — not a regression.
   stored subject is.
 - **Store**: postgres (`resources: postgresql:db, postgresql:eventstream:…` in deployments.yml),
   flyway `db/system/migration`, named persistence unit `system`.
+
+### Installing a target without a tunnel
+
+This service is private (qits-2742): only the private edge serves `system.qits.<domain>`, and public
+DNS points that name at the tunnel address 100.96.0.1. A new machine has no tunnel yet, so
+`install.sh`, the network join and the registration cannot reach the platform. Until onboarding
+(qits-2749) exists, the machine joins by hand over SSH to the platform server. It needs two
+services before its tunnel is up: this one (`install.sh`) and qits-network-access (the
+`qits-node-tunnel` download and the join). The overlay edge serves both names, with the real
+certificate, so one forward of that edge is enough and TLS stays valid:
+
+1. On the platform server, forward the overlay edge to the server's loopback (`<env>` is `dev` on
+   this estate):
+
+       docker run --rm -d --name target-join --network qits-private -p 127.0.0.1:18443:443 \
+         alpine/socat TCP-LISTEN:443,fork,reuseaddr TCP:<env>-qits-edge-overlay:443
+
+   The wire alias resolves to the edge's VIP on qits-private, the address the deployer puts first in
+   every private service's `--dns` (`SwarmDeploymentDriver.resolverVip`: the `VirtualIPs` entry of
+   the service labelled `qits-edge-overlay` on the qits-private network). Do not hard-code the VIP.
+
+2. On the joining machine, forward that port and point the two names at it for the time of the
+   install:
+
+       sudo ssh -N -L 443:127.0.0.1:18443 <server>
+       # /etc/hosts, temporary:
+       127.0.0.1 system.qits.<domain> network-access.qits.<domain>
+
+   Add `registry.qits.<domain>` too once the registry is private (qits-2747).
+
+3. Run the install line from the Targets page with `sudo`, as usual. `join_network` now succeeds,
+   and the tunnel comes up. The runner container does not read the host's `/etc/hosts`: it registers
+   and opens its socket through the tunnel, where public DNS answers 100.96.0.1.
+
+4. Remove the `/etc/hosts` lines and close the SSH session, then `docker rm -f target-join` on the
+   server. From then on every call goes through the tunnel.
+
+A device or a workstation joins the same way: see qits-network-access-service's README "Joining by
+hand" (its `na-join` forward reaches network-access only; `target-join` reaches every private name).
 
 ## Config
 
