@@ -82,6 +82,9 @@ erDiagram
     int reserved_desk "not null"
     int reserved_workspace "not null"
     string runner_version
+    int slots_by_memory
+    int slots_reported
+    int slots_setting
     int slots_total "not null"
     long swap_free_bytes
     long swap_total_bytes

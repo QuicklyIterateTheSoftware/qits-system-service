@@ -123,7 +123,7 @@
         <!-- The qits-system-runner's own frames (qits-1481): SystemRunnerProtocol, SystemRunnerCodec
              and SystemRunnerBinary, whose VERSION is the runner image every target is pinned to.
              Published by qits-system-runner-daemon. -->
-        <qits.system-runner-protocol.version>2026.1130.173409</qits.system-runner-protocol.version>
+        <qits.system-runner-protocol.version>2026.1130.201336</qits.system-runner-protocol.version>
         <!-- THE LOGIN PROBE'S LAST-RESORT IMAGE (qits-1593): qits-workspace-daemon-protocol's
              WorkspaceImage carries the `qits/workspace` tag of the release that published it, so a
              brand-new target with no WORKSPACE or DESK lease yet can still be probed and sign in,
@@ -156,6 +156,8 @@
              the one provider this service calls, qits-idp (OIDC discovery and JWKS). Exact pins. -->
         <qits.pact-consumer.version>2026.1106.507</qits.pact-consumer.version>
         <qits.idp-golden-masters.version>2026.1127.193523</qits.idp-golden-masters.version>
+        <!-- qits-projects' recorded answers, for contracts/ProjectsConsumerPactTest (qits-2907). -->
+        <qits.projects-golden-masters.version>2026.1130.200048</qits.projects-golden-masters.version>
         <!-- The provider half: each consumer's pact, published as a jar holding
              `pacts/<consumer>_qits-system-service.json` and verified by
              contracts/ConsumerPactVerificationTest. qits-landing-app is the first (its target
@@ -361,6 +363,11 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>qits-idp-golden-masters</artifactId>
                 <version>${qits.idp-golden-masters.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-projects-golden-masters</artifactId>
+                <version>${qits.projects-golden-masters.version}</version>
             </dependency>
             <dependency>
                 <!-- Test scope at every declaration site: a consumer's pact, verified by

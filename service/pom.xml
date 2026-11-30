@@ -260,6 +260,13 @@
             <artifactId>qits-idp-golden-masters</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- qits-projects' recorded answers: the project listing a lease event's slug is read
+                 from (qits-2907). Test scope: recordings, never code. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-projects-golden-masters</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- ZONKY, FOR THE TARGETS MODULE'S STORE (qits-1481). Every @QuarkusTest here boots the
              `system` and `eventstream` datasources, so the suite hands both a real postgres —
              zonky spawns its binaries as a child process, no docker — through

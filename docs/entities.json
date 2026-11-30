@@ -257,6 +257,12 @@
           "site" : "PatchTargetRequest.reservations()"
         },
         {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$Slots",
+          "kind" : "mapper",
+          "via" : null,
+          "site" : "TargetViews.view(Target, Map)"
+        },
+        {
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$TargetCapacityDto",
           "kind" : "via",
           "via" : "eu.wohlben.qits.system.targets.control.TargetAllocation$Capacity",
@@ -422,6 +428,14 @@
           "operationId" : "patchTarget",
           "method" : "PATCH",
           "path" : "/targets/{id}",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$Login",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "recalculateTargetSlots",
+          "method" : "POST",
+          "path" : "/targets/{id}/slots/recalculate",
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$Login",
           "kind" : "returns",
           "cardinality" : "single"

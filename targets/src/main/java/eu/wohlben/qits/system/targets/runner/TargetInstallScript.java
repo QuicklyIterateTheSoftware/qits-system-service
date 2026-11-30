@@ -75,7 +75,7 @@ public class TargetInstallScript {
 
   /**
    * The one line that installs {@code target}'s runner, carrying {@code registrationToken}; its
-   * slots are the reported total, or the reservations' sum when that is more.
+   * slots are the effective total (qits-2940), or the reservations' sum when that is more.
    */
   public String line(Target target, String registrationToken) {
     return line(target, registrationToken, defaultSlots(target));

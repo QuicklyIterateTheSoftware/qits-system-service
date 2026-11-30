@@ -17,6 +17,12 @@ import java.util.UUID;
  * <p>{@code oomKills} is the lease's count as last reported (null before a runner reported one),
  * and {@code oomScope} whose memory ran out — {@code LEASE} (its own limit) or {@code NODE} — null
  * while nothing was killed; the lease view's two fields, spelled by {@code Lease.oomScope}.
+ *
+ * <p>{@code projectId} is the SLUG of the project the lease belongs to (qits-2907): a WORKSPACE or
+ * AGENT lease's own project, a qits-projects DESK lease's {@code ownerRef}. It is null, and absent
+ * from the payload, for a lease no project owns (a CI slot) or whose project's slug could not be
+ * read. It is the key and value the events store filters a project's events by ({@code
+ * attr=projectid=<slug>}).
  */
 public record TargetLeaseChanged(
     UUID eventId,
@@ -30,7 +36,8 @@ public record TargetLeaseChanged(
     String detail,
     Long oomKills,
     String oomScope,
-    Instant occurredAt)
+    Instant occurredAt,
+    String projectId)
     implements QitsEvent {
 
   public TargetLeaseChanged {
@@ -65,5 +72,57 @@ public record TargetLeaseChanged(
         oomKills,
         oomScope,
         occurredAt);
+  }
+
+  /** The shape before {@code projectId}, identity included: a lease that names no project. */
+  public TargetLeaseChanged(
+      UUID eventId,
+      String leaseId,
+      String ownerApp,
+      String ownerRef,
+      String slotType,
+      String targetId,
+      String state,
+      Integer exitCode,
+      String detail,
+      Long oomKills,
+      String oomScope,
+      Instant occurredAt) {
+    this(
+        eventId,
+        leaseId,
+        ownerApp,
+        ownerRef,
+        slotType,
+        targetId,
+        state,
+        exitCode,
+        detail,
+        oomKills,
+        oomScope,
+        occurredAt,
+        null);
+  }
+
+  /**
+   * This event with the slug of the project the lease belongs to (qits-2907): the payload's {@code
+   * projectId}, which the events store filters a project's events by ({@code
+   * attr=projectid=<slug>}). Null leaves it out of the payload.
+   */
+  public TargetLeaseChanged withProjectId(String projectId) {
+    return new TargetLeaseChanged(
+        eventId,
+        leaseId,
+        ownerApp,
+        ownerRef,
+        slotType,
+        targetId,
+        state,
+        exitCode,
+        detail,
+        oomKills,
+        oomScope,
+        occurredAt,
+        projectId);
   }
 }

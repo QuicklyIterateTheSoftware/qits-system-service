@@ -65,6 +65,7 @@ import org.jboss.logging.Logger;
       TargetViews.SlotCounts.class,
       TargetViews.Login.class,
       TargetViews.Memory.class,
+      TargetViews.Slots.class,
       TargetViews.TargetRegistrationDto.class,
       TargetViews.RegisteredTarget.class,
       TargetViews.HealthCheckRequested.class,
@@ -170,14 +171,22 @@ public class TargetController {
                       + " whole number of bytes; absent leaves it, an explicit null clears it back to"
                       + " the global qits.system.targets.node-memory-reserve. For a node that runs"
                       + " more than leases, such as the platform host and its swarm services")
-          JsonNode nodeMemoryReserve) {}
+          JsonNode nodeMemoryReserve,
+      @Schema(
+              implementation = Integer.class,
+              description =
+                  "The operator's ceiling on the slots total (qits-2940), 0..1024: the total is the"
+                      + " smaller of this and what the target's memory holds. Absent leaves it, an"
+                      + " explicit null clears it, so the memory's figure (or, with no memory, the"
+                      + " runner's hello) is the total again")
+          JsonNode slots) {}
 
   @Schema(name = "RotateTargetRegistrationTokenRequest")
   public record RotateTargetRegistrationTokenRequest(
       @Schema(
               description =
                   "The slots total the new install line carries, 0..1024 and at least the reservations'"
-                      + " sum; absent is the reported total, or the reservations' sum when that is"
+                      + " sum; absent is the effective total, or the reservations' sum when that is"
                       + " more. Not stored: the runner reports its total")
           Integer slots) {}
 
@@ -358,12 +367,14 @@ public class TargetController {
   @RolesAllowed({ADMIN, ADMIN_AGENT, DESK_ADMIN, DESK, SYSTEM})
   @Operation(
       operationId = "patchTarget",
-      summary = "Change a target's description, reservations, maximums or node memory reserve")
+      summary =
+          "Change a target's description, reservations, maximums, node memory reserve or slots"
+              + " setting")
   @APIResponse(responseCode = "200", description = "The target as it now is")
   @APIResponse(
       responseCode = "400",
       description =
-          "A malformed description, reservation, maximum or node memory reserve;"
+          "A malformed description, reservation, maximum, node memory reserve or slots setting;"
               + " SLOTS_EXCEED_MEMORY: the target's"
               + " reported memory can never hold the maximum or the reservations, and the message"
               + " names the limit")
@@ -371,31 +382,52 @@ public class TargetController {
   @APIResponse(
       responseCode = "409",
       description =
-          "RESERVATIONS_EXCEED_TOTAL: their sum is above the total the runner reports;"
-              + " MAXIMUM_BELOW_RESERVATION: a type's maximum is below its reservation")
+          "RESERVATIONS_EXCEED_TOTAL: their sum is above the target's effective slots total as"
+              + " the patch leaves it; MAXIMUM_BELOW_RESERVATION: a type's maximum is below its"
+              + " reservation")
   public TargetViews.TargetDto patch(@PathParam("id") String id, PatchTargetRequest request) {
     requireMachineAudience();
     PatchTargetRequest change =
-        request == null ? new PatchTargetRequest(null, null, null, null) : request;
+        request == null ? new PatchTargetRequest(null, null, null, null, null) : request;
     UUID targetId = targetId(id);
     Targets.Maximums maximums = maximums(change.maximums());
     Targets.NodeMemoryReserve reserve = nodeMemoryReserve(change.nodeMemoryReserve());
+    Targets.SlotsSetting setting = slotsSetting(change.slots());
     Target patched =
         targets.patch(
             targetId,
             change.description(),
             change.reservations() == null ? null : change.reservations().reservations(),
             maximums,
-            reserve);
+            reserve,
+            setting);
     if (change.reservations() != null) {
       registry.estateChanged(targetId);
     }
-    if (change.reservations() != null || maximums != null || reserve != null) {
-      // A lowered reservation, a raised or cleared maximum or a lowered reserve may admit a queued
-      // lease now.
+    if (change.reservations() != null || maximums != null || reserve != null || setting != null) {
+      // A lowered reservation, a raised or cleared maximum, a lowered reserve or a raised total
+      // may admit a queued lease now. A moved total also re-acks the runner (Targets.patch).
       allocation.requestPass();
     }
     return views.view(patched);
+  }
+
+  @POST
+  @Path("/{id}/slots/recalculate")
+  @RolesAllowed({ADMIN, ADMIN_AGENT, DESK_ADMIN, DESK, SYSTEM})
+  @Operation(
+      operationId = "recalculateTargetSlots",
+      summary =
+          "Recalculate a target's slots total from its memory, its setting and its runner's hello")
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "The target as it now is. A moved total is acked to its runner and may grant queued"
+              + " leases")
+  @APIResponse(responseCode = "404", description = "No such target")
+  public TargetViews.TargetDto recalculateSlots(@PathParam("id") String id) {
+    requireMachineAudience();
+    return views.view(targets.recalculateTotal(targetId(id)));
   }
 
   @DELETE
@@ -774,6 +806,28 @@ public class TargetController {
               + given);
     }
     return new Targets.NodeMemoryReserve(bytes.getAsLong());
+  }
+
+  /**
+   * A patch's {@code slots} (qits-2940): absent changes nothing, an explicit null clears the
+   * setting, a whole number sets it (0..1024, {@link Targets#requireSlotsSetting}). Anything else is
+   * a 400.
+   */
+  static Targets.SlotsSetting slotsSetting(JsonNode given) {
+    if (given == null || given.isMissingNode()) {
+      return null;
+    }
+    if (given.isNull()) {
+      return Targets.SlotsSetting.NONE;
+    }
+    if (!given.isInt()) {
+      throw TargetRefusal.badRequest(
+          "A slots setting is a whole number between 0 and "
+              + Targets.SLOTS_MAX
+              + ", or null for none; not "
+              + given);
+    }
+    return new Targets.SlotsSetting(given.intValue());
   }
 
   /** The {@code slots} of an optional rotate body: absent, empty, {@code {}} or null is none. */

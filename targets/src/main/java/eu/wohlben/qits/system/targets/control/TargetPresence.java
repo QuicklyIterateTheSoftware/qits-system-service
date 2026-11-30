@@ -8,7 +8,7 @@ import java.util.UUID;
  * What the allocator needs from the runner sockets, and nothing more: whether a target is
  * connected (a greeted connection at the pin), whether it is still present and since when it has
  * been without a connection, a way to have its estate pushed, and a way to tell its runner it is
- * quarantined. {@code runner/TargetRegistry} is the one
+ * quarantined or that its slots total moved. {@code runner/TargetRegistry} is the one
  * implementation; keeping it an interface keeps the control layer free of socket types.
  */
 public interface TargetPresence {
@@ -48,4 +48,11 @@ public interface TargetPresence {
    * {@code ack} named another one is acked again, off the caller's thread.
    */
   void probeImageMayHaveChanged();
+
+  /**
+   * The target's effective slots total changed (qits-2940): its serving connection is acked again
+   * with the new total and sent its estate (the warm images follow the total), off the caller's
+   * thread, and an allocation pass is requested — a rise may grant a queued lease.
+   */
+  void slotsChanged(UUID targetId);
 }
