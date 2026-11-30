@@ -505,7 +505,11 @@ public class TargetRegistry implements TargetPresence {
                 node.memoryMaxBytes(),
                 node.memoryTotalBytes(),
                 node.builderMemoryBytes(),
-                node.builderConcurrentBuilds());
+                node.builderConcurrentBuilds(),
+                node.memoryAvailableBytes(),
+                node.swapTotalBytes(),
+                node.swapFreeBytes(),
+                node.memoryPressureFullAvg300());
         if (recorded != null && recorded.killed()) {
           LOG.warnf(
               "Target %s lost %d process(es) to the OOM killer (node %s, kernel %s); projects %s;"

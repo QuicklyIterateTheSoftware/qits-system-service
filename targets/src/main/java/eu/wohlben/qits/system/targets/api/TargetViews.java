@@ -100,6 +100,30 @@ public class TargetViews {
           Integer builderConcurrentBuilds,
       @Schema(
               description =
+                  "The host's available memory (/proc/meminfo MemAvailable, qits-2844): the"
+                      + " runner's container reads the host's /proc/meminfo, so this is the physical"
+                      + " host's figure; null from an older runner. Shown only, placement does not"
+                      + " read it")
+          Long memoryAvailableBytes,
+      @Schema(
+              description =
+                  "The host's swap (/proc/meminfo SwapTotal, qits-2844); null from an older"
+                      + " runner")
+          Long swapTotalBytes,
+      @Schema(
+              description =
+                  "The host's free swap (/proc/meminfo SwapFree, qits-2844); null from an older"
+                      + " runner")
+          Long swapFreeBytes,
+      @Schema(
+              description =
+                  "The host's memory pressure (/proc/pressure/memory full avg300, qits-2844): the"
+                      + " percentage, 0 to 100, of the last five minutes in which every non-idle"
+                      + " task stalled on memory; the runner's container reads the host's"
+                      + " /proc/pressure. Null from an older runner")
+          Double memoryPressureFullAvg300,
+      @Schema(
+              description =
                   "The memory placement holds back on this node for its own processes, in bytes:"
                       + " the target's own reserve when an operator set one (qits-2844), else the"
                       + " global qits.system.targets.node-memory-reserve. Placement sizes the node"
@@ -358,6 +382,10 @@ public class TargetViews {
             target.memoryTotalBytes,
             target.builderMemoryBytes,
             target.builderConcurrentBuilds,
+            target.memoryAvailableBytes,
+            target.swapTotalBytes,
+            target.swapFreeBytes,
+            target.memoryPressureFullAvg300,
             allocation.nodeMemoryReserve(target),
             target.memoryReportedAt));
   }
