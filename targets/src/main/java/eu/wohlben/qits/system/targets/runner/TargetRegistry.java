@@ -21,6 +21,7 @@ import eu.wohlben.qits.system.targets.control.Targets;
 import eu.wohlben.qits.system.targets.control.TargetsConfig;
 import eu.wohlben.qits.system.targets.control.WorkVolumes;
 import eu.wohlben.qits.system.targets.entity.LoginValue;
+import eu.wohlben.qits.system.targets.issues.LoginIssues;
 import eu.wohlben.qits.system.targets.entity.SlotType;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
@@ -158,6 +159,8 @@ public class TargetRegistry implements TargetPresence {
   @Inject TargetSignIns signIns;
 
   @Inject TargetDocker docker;
+
+  @Inject LoginIssues loginIssues;
 
   @Inject ObjectMapper objectMapper;
 
@@ -556,6 +559,7 @@ public class TargetRegistry implements TargetPresence {
             session.targetName, recorded.target().loginClaude, recorded.target().loginKimi);
         events.loginChanged(recorded.target(), login.checkedAt());
         allocation.requestPass();
+        loginIssues.nudge();
       }
     } catch (RuntimeException e) {
       LOG.warnf("Target %s's login state was not recorded: %s", session.targetName, e.toString());

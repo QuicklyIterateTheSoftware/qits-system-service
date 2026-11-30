@@ -7,7 +7,7 @@
     <parent>
         <groupId>eu.wohlben.qits</groupId>
         <artifactId>qits-platform-system</artifactId>
-        <version>2026.1130.181934</version>
+        <version>2026.1130.192200</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -258,6 +258,13 @@
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>qits-idp-golden-masters</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- qits-projects' recorded answers: the project listing a lease event's slug is read
+                 from (qits-2907). Test scope: recordings, never code. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-projects-golden-masters</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- ZONKY, FOR THE TARGETS MODULE'S STORE (qits-1481). Every @QuarkusTest here boots the

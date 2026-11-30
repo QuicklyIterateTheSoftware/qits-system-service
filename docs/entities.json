@@ -165,6 +165,16 @@
       ]
     },
     {
+      "entity" : "eu.wohlben.qits.system.targets.entity.LoginIssue",
+      "table" : "login_issue",
+      "marking" : "technical",
+      "reason" : "Once-per-case ledger of the sign-in issues this service filed at qits-projects; the issue itself is what a person reads, and the row only tells a pass whether one is open.",
+      "projectionOf" : null,
+      "knownGap" : null,
+      "dtos" : [ ],
+      "operations" : [ ]
+    },
+    {
       "entity" : "eu.wohlben.qits.system.targets.entity.Target",
       "table" : "target",
       "marking" : "domain",

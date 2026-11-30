@@ -56,9 +56,16 @@ its schedules in it; `service/` discovers them through the jar's jandex index. T
                TargetAddresses, TargetLoginCommand, TargetInstallScript, TargetCommissionReconcile,
                SocketBearerLifetime, TargetSignIns
     idp/       TargetRunnerCommissioner (kinds target-runner, target-runner-registration)
+    projects/  ProjectSlugs, ProjectListing, HttpProjectListing (qits-2907): the slug of the
+               project a lease belongs to, which TargetLeaseChanged names as `projectId` — the
+               lease's own project_id, else a qits-projects DESK lease's ownerRef; the slug read
+               from qits-projects' GET /projects with the `qits` client bearer, kept, off the
+               caller's thread, null when it cannot be had. Pact: ProjectsConsumerPactTest
     events/    TargetLeaseChanged, TargetLoginChanged, TargetConnectionChanged, TargetOomKilled
                (qits-eventstream),
                SoftwareReleaseListener (durable, consumes qits-ci's SoftwareRelease)
+    issues/    LoginIssues, LoginIssueDesk, HttpLoginIssueDesk, EgressClaudeLogin,
+               HttpEgressClaudeLogin, JsonDoor (qits-2904): the sign-in issues, below
 
 **The allocation rule is pure, and only `SlotAllocator` spells it.** `n_total < T and n_total + 1 +
 Σ_{u≠t} max(0, r[u] − n[u]) ≤ T and (m[t] unset or n[t] < m[t])`, reservations ignored when `Σ r >
@@ -194,6 +201,24 @@ the newest non-ENDED WORKSPACE lease's image (QUEUED counts), else the newest DE
 `qits.system.targets.probe-image` when set, else none. The runner reads it from every `ack` and
 probes at once, so `TargetRegistry.probeImageMayHaveChanged` (after every allocation pass) re-acks a
 serving connection whose ack named another image. The login commands name the image last acked.
+
+**A missing or dead sign-in files its own issue** (`issues/LoginIssues`, qits-2904). The one write
+this module makes outside its own store and its runners: an ISSUE at qits-projects (`POST
+/projects/api/work`, resolved by `POST …/work/{id}/status`), with the `qits` client bearer
+(`qits:system`, the door qits-2803 opened to a platform service). A case is a registered, connected
+target that can ever run WORKSPACE, DESK or AGENT (`SlotAllocator.canEverRun`, its maximum not 0)
+reading ABSENT for a harness in `login-issues.harnesses` (default `claude` only: kimi reads ABSENT
+everywhere and nothing runs it), or qits-egress's claude login held and dead (`GET
+/egress/api/claude-credential`: not usable, or a `lastRefreshError` — exactly what the runner reads
+as claude ABSENT on every handed-over target, qits-2665). The egress case is ONE issue naming one
+connected target to sign in on, and no target's own claude issue opens while it lasts, nor while
+qits-egress cannot be asked and its issue is open. `login_issue` (V17) holds one open row per
+`(subject, harness)`, its partial unique index the guard; the text is at most 280 characters and
+ends with `qits targets sign-in --target <name> --harness <harness>` whole (`LoginIssueTextTest`).
+It resolves on PRESENT (or a usable egress login), a deleted target, or a target that no longer runs
+those leases. A pass is nudged by a login change and ticks every `login-issues.sweep` (PT5M) to retry;
+nothing ticks in test mode, where `LoginIssuesTest` drives `sweep()` with `FakeLoginIssueDesk` and
+`FakeEgressClaudeLogin`, and `LoginIssueDoorsTest` holds the two HTTP doors to a JDK HttpServer.
 
 **The wire is the protocol jars', never spelled here.** `TargetFrames` bolts Jackson onto
 qits-runner-protocol's `RunnerCodec` and qits-system-runner-protocol's `SystemRunnerCodec`; the
