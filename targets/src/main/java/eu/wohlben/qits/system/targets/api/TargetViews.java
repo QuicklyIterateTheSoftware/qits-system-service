@@ -129,6 +129,13 @@ public class TargetViews {
                       + " global qits.system.targets.node-memory-reserve. Placement sizes the node"
                       + " by the smaller of memoryMaxBytes and memoryTotalBytes less this")
           long nodeMemoryReserveBytes,
+      @Schema(
+              description =
+                  "Where nodeMemoryReserveBytes comes from (qits-2939): TARGET when it is the"
+                      + " target's own reserve an operator set, GLOBAL when it is the global"
+                      + " qits.system.targets.node-memory-reserve",
+              enumeration = {"TARGET", "GLOBAL"})
+          String nodeMemoryReserveSource,
       @Schema(description = "When the runner last reported these") Instant reportedAt) {}
 
   @Schema(name = "Target")
@@ -387,6 +394,7 @@ public class TargetViews {
             target.swapFreeBytes,
             target.memoryPressureFullAvg300,
             allocation.nodeMemoryReserve(target),
+            target.nodeMemoryReserveBytes != null ? "TARGET" : "GLOBAL",
             target.memoryReportedAt));
   }
 

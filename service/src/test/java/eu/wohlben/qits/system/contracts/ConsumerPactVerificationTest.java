@@ -271,6 +271,11 @@ class ConsumerPactVerificationTest {
     return states.params(ProviderStates.A_QUARANTINED_TARGET);
   }
 
+  @State(ProviderStates.A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE)
+  Map<String, String> aTargetWithItsOwnMemoryReserve() {
+    return states.params(ProviderStates.A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE);
+  }
+
   @State(ProviderStates.AN_UNREGISTERED_RUNNER)
   Map<String, String> anUnregisteredRunner() {
     return states.params(ProviderStates.AN_UNREGISTERED_RUNNER);

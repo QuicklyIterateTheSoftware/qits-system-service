@@ -11,6 +11,29 @@
       "dependsOn": [],
       "operations": [
         {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "nodeMemoryReserve": "9g"
+          },
+          "status": 200,
+          "file": "a-connected-target/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "requestTargetHealthCheck",
           "method": "POST",
           "path": "/system/api/targets/{targetId}/healthcheck",
@@ -2293,6 +2316,61 @@
           "frozen": {
             "ids": [],
             "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with its own memory reserve",
+      "slug": "a-target-with-its-own-memory-reserve",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "a-target-with-its-own-memory-reserve/listTargets.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].login.checkedAt",
+              "$[*].registeredAt",
+              "$[*].lastSeenAt",
+              "$[*].lastHealthCheckAt",
+              "$[*].createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "nodeMemoryReserve": null
+          },
+          "status": 200,
+          "file": "a-target-with-its-own-memory-reserve/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
             "strings": [],
             "listFilteredTo": null
           }

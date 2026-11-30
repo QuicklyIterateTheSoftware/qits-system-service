@@ -228,6 +228,17 @@ public class ProviderStates {
    */
   public static final String A_QUARANTINED_TARGET = "a quarantined target";
 
+  /**
+   * Target {@code lab} described as {@link #A_DECLARED_TARGET} is, with its own node memory reserve
+   * of 9 GiB an operator set (qits-2939): its {@code memory.nodeMemoryReserveSource} is {@code
+   * TARGET}. Param {@code targetId}.
+   */
+  public static final String A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE =
+      "a target with its own memory reserve";
+
+  /** {@link #A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE}'s reserve, 9 GiB. */
+  static final long OWN_MEMORY_RESERVE_BYTES = 9L * 1024 * 1024 * 1024;
+
   /** The toolkit's register states, which every runner host shares (qits-ci recorded them first). */
   public static final String AN_UNREGISTERED_RUNNER = "an unregistered runner";
 
@@ -511,6 +522,7 @@ public class ProviderStates {
     states.put(NO_TARGET, this::noTarget);
     states.put(A_DECLARED_TARGET, this::aDeclaredTarget);
     states.put(A_QUARANTINED_TARGET, this::aQuarantinedTarget);
+    states.put(A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE, this::aTargetWithItsOwnMemoryReserve);
     states.put(AN_UNREGISTERED_RUNNER, this::anUnregisteredRunner);
     states.put(A_REGISTERED_RUNNER, this::aRegisteredRunner);
     states.put(A_ROTATED_RUNNER, this::aRotatedRunner);
@@ -809,6 +821,19 @@ public class ProviderStates {
               Target target = Target.findById(id);
               target.quarantinedAt = TargetRows.T0;
               target.quarantineReason = "health check failed";
+            });
+    return new Setup(Map.of("targetId", TARGET_ID));
+  }
+
+  /** {@link #aDeclaredTarget}'s row with its own node memory reserve (qits-2939). */
+  private Setup aTargetWithItsOwnMemoryReserve() {
+    aDeclaredTarget();
+    UUID id = UUID.fromString(TARGET_ID);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Target target = Target.findById(id);
+              target.nodeMemoryReserveBytes = OWN_MEMORY_RESERVE_BYTES;
             });
     return new Setup(Map.of("targetId", TARGET_ID));
   }

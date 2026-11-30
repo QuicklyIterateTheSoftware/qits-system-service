@@ -395,6 +395,32 @@ class TargetDoorsTest {
   }
 
   @Test
+  void theViewSaysWhereTheNodeMemoryReserveComesFrom() {
+    // qits-2939: TARGET while the target holds its own reserve, GLOBAL otherwise.
+    UUID id = localhost();
+    admin()
+        .get(API + "/" + id)
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveSource", equalTo("GLOBAL"));
+    patch(id, "{\"nodeMemoryReserve\":\"9g\"}")
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveBytes", equalTo(9L * GIB))
+        .body("memory.nodeMemoryReserveSource", equalTo("TARGET"));
+    admin()
+        .get(API)
+        .then()
+        .statusCode(200)
+        .body("find { it.name == 'localhost' }.memory.nodeMemoryReserveSource", equalTo("TARGET"));
+    patch(id, "{\"nodeMemoryReserve\":null}")
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveBytes", equalTo(2L * GIB))
+        .body("memory.nodeMemoryReserveSource", equalTo("GLOBAL"));
+  }
+
+  @Test
   void aMalformedNodeMemoryReserveIsRefusedAndNothingIsKept() {
     UUID id = localhost();
     for (String bad : new String[] {"\"ten gigs\"", "\"-1g\"", "\"\"", "-5", "1.5", "true", "{}"}) {

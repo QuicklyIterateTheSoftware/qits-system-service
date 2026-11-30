@@ -451,6 +451,31 @@ class GoldenMasterRecordingTest {
               200,
               "{\"description\":\"the lab box, rebuilt\",\"reservations\":{\"desk\":0}}",
               Map.of()),
+          // qits-2939: where the node memory reserve comes from, set and cleared.
+          call(
+              ProviderStates.A_CONNECTED_TARGET,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"nodeMemoryReserve\":\"9g\"}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE,
+              "listTargets",
+              "GET",
+              API + "/targets",
+              200,
+              null,
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"nodeMemoryReserve\":null}",
+              Map.of()),
           call(
               ProviderStates.A_DECLARED_TARGET,
               "greenlightTarget",
