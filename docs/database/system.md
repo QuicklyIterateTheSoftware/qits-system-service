@@ -68,6 +68,7 @@ erDiagram
     instant memory_reported_at
     long memory_total_bytes
     string name "not null"
+    long node_memory_reserve_bytes
     long node_oom_kills
     string quarantine_reason
     instant quarantined_at
