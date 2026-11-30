@@ -64,7 +64,9 @@ erDiagram
     int max_ci
     int max_desk
     int max_workspace
+    long memory_available_bytes
     long memory_max_bytes
+    double memory_pressure_full_avg300
     instant memory_reported_at
     long memory_total_bytes
     string name "not null"
@@ -81,6 +83,8 @@ erDiagram
     int reserved_workspace "not null"
     string runner_version
     int slots_total "not null"
+    long swap_free_bytes
+    long swap_total_bytes
   }
   %% target_audit: eu.wohlben.qits.system.targets.entity.TargetAudit (targets)
   target_audit {
