@@ -3,6 +3,7 @@ package eu.wohlben.qits.system.targets.api;
 import com.fasterxml.jackson.databind.JsonNode;
 import eu.wohlben.qits.auth.MachineAuth;
 import eu.wohlben.qits.auth.MachineIdentity;
+import eu.wohlben.qits.id.Ids;
 import eu.wohlben.qits.system.targets.control.DockerSizes;
 import eu.wohlben.qits.system.targets.control.LeaseSpecs;
 import eu.wohlben.qits.system.targets.control.TargetAllocation;
@@ -237,7 +238,7 @@ public class TargetController {
     Targets.requireInstallSlots(request.slots(), Targets.sum(reservations));
     requireCommissioning();
     installScript.requireRenderable();
-    UUID id = UUID.randomUUID();
+    UUID id = Ids.newId();
     TargetRunnerCommissioner.IssuedToken token = commissionRegistrationToken(id);
     Target target;
     try {

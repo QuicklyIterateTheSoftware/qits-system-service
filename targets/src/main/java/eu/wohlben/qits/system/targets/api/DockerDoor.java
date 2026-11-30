@@ -3,6 +3,7 @@ package eu.wohlben.qits.system.targets.api;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import eu.wohlben.qits.id.Ids;
 import eu.wohlben.qits.system.targets.control.OwnerIdentity;
 import eu.wohlben.qits.system.targets.control.TargetAuditLog;
 import eu.wohlben.qits.system.targets.control.TargetRefusal;
@@ -83,7 +84,7 @@ public class DockerDoor {
     }
 
     Docker request() {
-      return new Docker(UUID.randomUUID(), op, resource, tail, since, argv, timeoutSeconds);
+      return new Docker(Ids.newId(), op, resource, tail, since, argv, timeoutSeconds);
     }
   }
 

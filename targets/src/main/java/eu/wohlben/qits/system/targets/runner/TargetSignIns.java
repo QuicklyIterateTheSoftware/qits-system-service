@@ -1,5 +1,6 @@
 package eu.wohlben.qits.system.targets.runner;
 
+import eu.wohlben.qits.id.Ids;
 import eu.wohlben.qits.system.targets.control.TargetRefusal;
 import eu.wohlben.qits.systemrunner.protocol.SignIn;
 import eu.wohlben.qits.systemrunner.protocol.SignInCancel;
@@ -125,7 +126,7 @@ public class TargetSignIns {
     Instant now = Instant.now();
     View started =
         new View(
-            UUID.randomUUID(), targetId, harness, SignInState.STARTING, null, null, null, now, now);
+            Ids.newId(), targetId, harness, SignInState.STARTING, null, null, null, now, now);
     signIns.put(started.signInId(), new Held(started, session));
     if (!registry.send(session, new SignIn(started.signInId().toString(), harness))) {
       signIns.remove(started.signInId());

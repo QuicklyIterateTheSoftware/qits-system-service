@@ -65,7 +65,9 @@
              property so the image build can point it at the address the builder container can
              actually reach — see docker/Dockerfile and .qits-maven-settings.xml. -->
         <qits.auth-core.version>2026.1129.90331</qits.auth-core.version>
-        <qits.arch-rules.version>2026.1113.14706</qits.arch-rules.version>
+        <qits.arch-rules.version>2026.1130.202517</qits.arch-rules.version>
+        <!-- eu.wohlben.qits.id.Ids.newId(): the v7 id generator, qits-2910. -->
+        <qits.id-core.version>2026.1130.202517</qits.id-core.version>
         <!-- CallerServerFilter/CallerClientFilter: jandex-indexed filters that record inbound
              X-Qits-Caller as the qits.caller span attribute and stamp it on outgoing REST-client
              calls. Also published by qits-integrations-quarkus. -->
@@ -300,6 +302,12 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>qits-arch-rules</artifactId>
                 <version>${qits.arch-rules.version}</version>
+            </dependency>
+            <dependency>
+                <!-- eu.wohlben.qits.id.Ids.newId(): the v7 id generator every minted id now uses. -->
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-id-core</artifactId>
+                <version>${qits.id-core.version}</version>
             </dependency>
             <dependency>
                 <!-- CallerServerFilter: having the jar on the deployable's classpath records

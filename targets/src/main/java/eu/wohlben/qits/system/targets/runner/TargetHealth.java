@@ -3,6 +3,7 @@ package eu.wohlben.qits.system.targets.runner;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import eu.wohlben.qits.id.Ids;
 import eu.wohlben.qits.runner.protocol.health.CheckResult;
 import eu.wohlben.qits.runner.protocol.health.HealthReport;
 import eu.wohlben.qits.system.targets.control.LeaseSpecs;
@@ -447,7 +448,7 @@ public class TargetHealth {
     if (session == null) {
       return null;
     }
-    Pending fresh = new Pending(UUID.randomUUID().toString(), now, session);
+    Pending fresh = new Pending(Ids.newId().toString(), now, session);
     Pending[] standing = {null};
     pending.compute(
         targetId,

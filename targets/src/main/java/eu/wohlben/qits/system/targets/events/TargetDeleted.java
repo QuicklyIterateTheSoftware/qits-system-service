@@ -1,6 +1,7 @@
 package eu.wohlben.qits.system.targets.events;
 
 import eu.wohlben.qits.eventstream.QitsEvent;
+import eu.wohlben.qits.id.Ids;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -20,7 +21,7 @@ public record TargetDeleted(UUID eventId, String targetId, String targetName, In
 
   public TargetDeleted {
     if (eventId == null) {
-      eventId = UUID.randomUUID();
+      eventId = Ids.newId();
     }
   }
 

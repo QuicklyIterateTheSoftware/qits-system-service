@@ -36,6 +36,11 @@
             <artifactId>quarkus-arc</artifactId>
         </dependency>
         <dependency>
+            <!-- eu.wohlben.qits.id.Ids.newId(): TerminalSessions mints a session id with it. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-id-core</artifactId>
+        </dependency>
+        <dependency>
             <!-- ObjectMapper without a REST layer. Docker's `{{json .}}` formatted output and its
                  `inspect` documents are read as TREES rather than bound to generated types: the
                  shapes are the docker API's, they carry dozens of fields this service does not

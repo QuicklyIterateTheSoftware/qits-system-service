@@ -1,6 +1,7 @@
 package eu.wohlben.qits.system.terminal;
 
 import eu.wohlben.qits.containers.driver.docker.DockerArgv;
+import eu.wohlben.qits.id.Ids;
 import eu.wohlben.qits.system.docker.DockerCli;
 import eu.wohlben.qits.system.docker.DockerClientConfig;
 import eu.wohlben.qits.system.error.ConflictException;
@@ -237,7 +238,7 @@ public class TerminalSessions {
   // --- spawning ---------------------------------------------------------------------------------
 
   private TerminalSession spawn(TerminalLaunch launch, String principal) {
-    UUID id = UUID.randomUUID();
+    UUID id = Ids.newId();
     List<String> argv =
         switch (launch) {
           case TerminalLaunch.Glances ignored ->

@@ -1,6 +1,7 @@
 package eu.wohlben.qits.system.targets.control;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import eu.wohlben.qits.id.Ids;
 import eu.wohlben.qits.system.targets.entity.TargetAudit;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.security.identity.SecurityIdentity;
@@ -67,7 +68,7 @@ public class TargetAuditLog {
           .run(
               () -> {
                 TargetAudit row = new TargetAudit();
-                row.id = UUID.randomUUID();
+                row.id = Ids.newId();
                 row.at = at;
                 row.actor = entry.actor() == null ? "(anonymous)" : entry.actor();
                 row.roles = entry.roles() == null ? "" : entry.roles();

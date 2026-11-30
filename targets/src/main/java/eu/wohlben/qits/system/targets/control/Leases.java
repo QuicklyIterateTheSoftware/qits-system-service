@@ -3,6 +3,7 @@ package eu.wohlben.qits.system.targets.control;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import eu.wohlben.qits.id.Ids;
 import eu.wohlben.qits.system.targets.entity.Lease;
 import eu.wohlben.qits.system.targets.entity.LeaseState;
 import eu.wohlben.qits.system.targets.entity.SlotType;
@@ -150,7 +151,7 @@ public class Leases {
                       throw leaseExists(ownerApp, request.ownerRef());
                     }
                     Lease lease = new Lease();
-                    lease.id = UUID.randomUUID();
+                    lease.id = Ids.newId();
                     lease.slotType = request.slotType();
                     lease.ownerApp = ownerApp;
                     lease.ownerRef = request.ownerRef();

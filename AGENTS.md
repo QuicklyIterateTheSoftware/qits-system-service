@@ -45,6 +45,10 @@ its schedules in it; `service/` discovers them through the jar's jandex index. T
 
     entity/    Target, Lease, WorkVolume, TargetAudit, WarmImage — named persistence unit `system`,
                flyway db/system/migration
+
+New ids are UUIDv7: mint them with `eu.wohlben.qits.id.Ids.newId()`; a SQL backfill that mints ids
+uses `uuidv7()`. `UUID.randomUUID()` only for secrets, nonces or kept prefixes, under
+`@RandomUuid` (qits-2910).
     control/   SlotAllocator (pure), TargetAllocation (runs it, writes grants, builds estates),
                Targets, Leases, WorkVolumes, OwnerIdentity, LeaseSpecs, TargetEvents, TargetsConfig,
                LeaseEndingDeadline, TargetAuditLog, DockerRedaction (pure), WarmImages,
