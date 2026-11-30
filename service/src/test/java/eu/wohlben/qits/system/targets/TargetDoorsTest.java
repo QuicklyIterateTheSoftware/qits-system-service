@@ -336,6 +336,122 @@ class TargetDoorsTest {
         .body("code", equalTo("SLOTS_EXCEED_MEMORY"));
   }
 
+  // --- a target's own node memory reserve (qits-2844) ------------------------------------------
+
+  private static final long GIB = 1024L * 1024 * 1024;
+
+  /** The platform host: 16 GiB of MemTotal, a desk and an agent granted there at 4g. */
+  private UUID localhost() {
+    UUID id = UUID.randomUUID();
+    TargetRows.target(id, "localhost", 4, "client-localhost", false);
+    TargetRows.memory(id, 16 * GIB, null);
+    UUID desk = UUID.randomUUID();
+    TargetRows.lease(desk, SlotType.DESK, "qits-projects", "desk-1", LeaseState.ENDED, id);
+    TargetRows.memoryLimit(desk, "4g");
+    UUID agent = UUID.randomUUID();
+    TargetRows.lease(agent, SlotType.AGENT, "qits-projects", "agent-1", LeaseState.ENDED, id);
+    TargetRows.memoryLimit(agent, "4g");
+    return id;
+  }
+
+  @Test
+  void aNodeMemoryReserveIsSetReadBackAsTheEffectiveBytesAndClearedByAnExplicitNull() {
+    UUID id = localhost();
+    // Unset: the view carries the global 2g.
+    admin()
+        .get(API + "/" + id)
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveBytes", equalTo(2L * GIB));
+    patch(id, "{\"nodeMemoryReserve\":\"10G\"}")
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveBytes", equalTo(10L * GIB));
+    assertEquals(Long.valueOf(10 * GIB), targets.get(id).nodeMemoryReserveBytes);
+    admin()
+        .get(API)
+        .then()
+        .statusCode(200)
+        .body("find { it.name == 'localhost' }.memory.nodeMemoryReserveBytes", equalTo(10L * GIB));
+    // A patch that does not name it keeps it; plain bytes and a whole number are sizes too.
+    patch(id, "{\"description\":\"the platform host\"}")
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveBytes", equalTo(10L * GIB));
+    patch(id, "{\"nodeMemoryReserve\":\"1073741824\"}")
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveBytes", equalTo((int) GIB));
+    patch(id, "{\"nodeMemoryReserve\":3221225472}")
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveBytes", equalTo(3L * GIB));
+    // An explicit null is the global again.
+    patch(id, "{\"nodeMemoryReserve\":null}")
+        .then()
+        .statusCode(200)
+        .body("memory.nodeMemoryReserveBytes", equalTo(2L * GIB));
+    assertNull(targets.get(id).nodeMemoryReserveBytes);
+  }
+
+  @Test
+  void aMalformedNodeMemoryReserveIsRefusedAndNothingIsKept() {
+    UUID id = localhost();
+    for (String bad : new String[] {"\"ten gigs\"", "\"-1g\"", "\"\"", "-5", "1.5", "true", "{}"}) {
+      patch(id, "{\"nodeMemoryReserve\":" + bad + ",\"description\":\"not kept\"}")
+          .then()
+          .statusCode(400)
+          .body("message", startsWith("A node memory reserve is a docker size"));
+    }
+    Target row = targets.get(id);
+    assertNull(row.nodeMemoryReserveBytes);
+    assertNull(row.description);
+  }
+
+  @Test
+  void theSlotSettingsAreJudgedAgainstTheTargetsOwnReserve() {
+    UUID id = localhost();
+    // 16 − 2 = 14 GiB holds three 4g agents.
+    patch(id, "{\"maximums\":{\"agent\":2}}").then().statusCode(200);
+    // 16 − 10 = 6 GiB holds one; the reserve itself is never refused for the slots it leaves.
+    patch(id, "{\"nodeMemoryReserve\":\"10g\"}").then().statusCode(200);
+    patch(id, "{\"maximums\":{\"agent\":2}}")
+        .then()
+        .statusCode(400)
+        .body("code", equalTo("SLOTS_EXCEED_MEMORY"))
+        .body(
+            "message",
+            equalTo("target localhost holds at most 1 AGENT lease(s) of 4 GiB (6 GiB), not 2"));
+    patch(id, "{\"maximums\":{\"agent\":1}}").then().statusCode(200);
+    // In one patch the resulting reserve is what the slots are judged against.
+    patch(id, "{\"nodeMemoryReserve\":null,\"maximums\":{\"agent\":2}}")
+        .then()
+        .statusCode(200)
+        .body("maximums.agent", equalTo(2))
+        .body("memory.nodeMemoryReserveBytes", equalTo(2L * GIB));
+  }
+
+  @Test
+  void onlyTheDoorsWritersSetAReserve() {
+    UUID id = localhost();
+    as("dyn-agent", "qits:agent")
+        .contentType("application/json")
+        .body("{\"nodeMemoryReserve\":\"10g\"}")
+        .patch(API + "/" + id)
+        .then()
+        .statusCode(403);
+    for (String role : new String[] {"qits:admin-agent", "qits:desk-admin", "qits:system"}) {
+      as("a-writer", role)
+          .contentType("application/json")
+          .body("{\"nodeMemoryReserve\":\"8g\"}")
+          .patch(API + "/" + id)
+          .then()
+          .statusCode(200)
+          .body("memory.nodeMemoryReserveBytes", equalTo(8L * GIB));
+    }
+    assertEquals(Long.valueOf(8 * GIB), targets.get(id).nodeMemoryReserveBytes);
+  }
+
   @Test
   void theCapacityDoorAnswersHeldQueuedAndGrantablePerTargetByTheAllocatorsRule() {
     UUID lab = UUID.randomUUID();

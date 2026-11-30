@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import eu.wohlben.qits.system.targets.control.LeaseSpecs;
 import eu.wohlben.qits.system.targets.control.Leases;
+import eu.wohlben.qits.system.targets.control.TargetAllocation;
 import eu.wohlben.qits.system.targets.control.Targets;
 import eu.wohlben.qits.system.targets.entity.Lease;
 import eu.wohlben.qits.system.targets.entity.SlotType;
@@ -29,6 +30,8 @@ public class TargetViews {
   @Inject TargetLoginCommand loginCommand;
 
   @Inject Targets targets;
+
+  @Inject TargetAllocation allocation;
 
   /** Slots per type. */
   @Schema(name = "SlotCounts")
@@ -59,8 +62,9 @@ public class TargetViews {
   public record Login(String claude, String kimi, Instant checkedAt) {}
 
   /**
-   * The node's memory as its runner last reported it (qits-1818). Always present; every member null
-   * until a runner that reports them did.
+   * The node's memory as its runner last reported it (qits-1818). Always present; every reported
+   * member null until a runner that reports them did. {@code nodeMemoryReserveBytes} is this
+   * service's own figure, never null (qits-2844).
    */
   @Schema(name = "TargetMemory")
   @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -94,6 +98,13 @@ public class TargetViews {
                       + " (qits-2568); null from an older runner. Placement grants a CI lease that"
                       + " builds only while fewer than this plus one such leases occupy the target")
           Integer builderConcurrentBuilds,
+      @Schema(
+              description =
+                  "The memory placement holds back on this node for its own processes, in bytes:"
+                      + " the target's own reserve when an operator set one (qits-2844), else the"
+                      + " global qits.system.targets.node-memory-reserve. Placement sizes the node"
+                      + " by the smaller of memoryMaxBytes and memoryTotalBytes less this")
+          long nodeMemoryReserveBytes,
       @Schema(description = "When the runner last reported these") Instant reportedAt) {}
 
   @Schema(name = "Target")
@@ -347,6 +358,7 @@ public class TargetViews {
             target.memoryTotalBytes,
             target.builderMemoryBytes,
             target.builderConcurrentBuilds,
+            allocation.nodeMemoryReserve(target),
             target.memoryReportedAt));
   }
 

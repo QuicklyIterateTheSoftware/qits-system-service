@@ -46,9 +46,10 @@ import org.jboss.logging.Logger;
  * volume's target only; one whose volume is marked for purging waits until the purge is done.
  *
  * <p><b>The memory</b> (qits-2362). Each target's {@link Memory}: its capacity from the smaller of
- * {@code memory_max_bytes} and {@code memory_total_bytes} less {@code
+ * {@code memory_max_bytes} and {@code memory_total_bytes} less its reserve — its own {@code
+ * node_memory_reserve_bytes} when an operator set one (qits-2844), else {@code
  * qits.system.targets.node-memory-reserve} (what the node's own processes keep: the kernel, docker,
- * the runner), the charges of its occupying leases, the charge of the newest grant of each type, and
+ * the runner) — the charges of its occupying leases, the charge of the newest grant of each type, and
  * its {@code builder_memory_bytes} — the cap of the shared buildkitd, which {@link SlotAllocator}
  * charges only on a target that takes CI (qits-2503; null from an older runner, charged nothing);
  * each request's charge is its spec's {@code limits.memory} ({@link DockerSizes#charge}).
@@ -251,7 +252,7 @@ public class TargetAllocation {
                   target.quarantined(),
                   target.signedIn(),
                   new Memory(
-                      Memory.capacity(reserve, target.memoryMaxBytes, target.memoryTotalBytes),
+                      capacityOf(target, reserve),
                       committed.getOrDefault(target.id, 0L),
                       lastCharges.get(target.id),
                       Memory.builderOf(target.builderMemoryBytes)))
@@ -351,12 +352,45 @@ public class TargetAllocation {
   }
 
   /**
-   * {@code qits.system.targets.node-memory-reserve} in bytes; 2g when it does not parse. The one
+   * {@code qits.system.targets.node-memory-reserve} in bytes, the reserve of every target that sets
+   * none of its own ({@link #nodeMemoryReserve(Target, long)}); 2g when it does not parse. The one
    * reading of the key: placement and the patch door's memory check ({@link Targets#patch}) both
    * take it from here.
    */
   long nodeMemoryReserve() {
     return nodeMemoryReserve(config);
+  }
+
+  /**
+   * The reserve placement holds back on {@code target} (qits-2844): its own {@code
+   * node_memory_reserve_bytes} when an operator set one, else {@code globalReserveBytes} ({@link
+   * #nodeMemoryReserve()}). The platform host runs the platform's own services beside its leases,
+   * which the one global figure does not cover.
+   */
+  static long nodeMemoryReserve(Target target, long globalReserveBytes) {
+    return target.nodeMemoryReserveBytes != null
+        ? Math.max(0L, target.nodeMemoryReserveBytes)
+        : globalReserveBytes;
+  }
+
+  /** {@link #nodeMemoryReserve(Target, long)} with the configured global: what a view reports. */
+  public long nodeMemoryReserve(Target target) {
+    return target.nodeMemoryReserveBytes != null
+        ? Math.max(0L, target.nodeMemoryReserveBytes)
+        : nodeMemoryReserve();
+  }
+
+  /**
+   * {@code target}'s lease capacity: the smaller of its reported {@code memory_max_bytes} and
+   * {@code memory_total_bytes} less its reserve ({@link #nodeMemoryReserve(Target, long)}); null
+   * when it reported neither. The one place placement and the patch door's memory check size a
+   * target.
+   */
+  static Long capacityOf(Target target, long globalReserveBytes) {
+    return Memory.capacity(
+        nodeMemoryReserve(target, globalReserveBytes),
+        target.memoryMaxBytes,
+        target.memoryTotalBytes);
   }
 
   /** {@link #nodeMemoryReserve()} for a caller holding only the config ({@link Targets#patch}). */

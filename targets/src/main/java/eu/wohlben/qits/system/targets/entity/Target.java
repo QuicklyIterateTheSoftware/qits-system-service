@@ -161,6 +161,15 @@ public class Target extends PanacheEntityBase implements CausedRow {
   @Column(name = "builder_concurrent_builds")
   public Integer builderConcurrentBuilds;
 
+  /**
+   * The memory placement holds back on this target for the node's own processes, in bytes, set by
+   * an operator (qits-2844); null is {@code qits.system.targets.node-memory-reserve}. The platform
+   * host runs the platform's own services beside its leases, which the global reserve does not
+   * cover.
+   */
+  @Column(name = "node_memory_reserve_bytes")
+  public Long nodeMemoryReserveBytes;
+
   /** When those last arrived; null before a runner reported any. */
   @Column(name = "memory_reported_at")
   public Instant memoryReportedAt;

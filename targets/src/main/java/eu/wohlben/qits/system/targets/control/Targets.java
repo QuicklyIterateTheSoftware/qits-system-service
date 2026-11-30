@@ -60,6 +60,15 @@ public class Targets {
     }
   }
 
+  /**
+   * A patch's node memory reserve (qits-2844): {@code bytes} sets the target's own, a null {@code
+   * bytes} clears it back to {@code qits.system.targets.node-memory-reserve}. A patch that does not
+   * name the reserve passes no {@code NodeMemoryReserve} at all.
+   */
+  public record NodeMemoryReserve(Long bytes) {
+    public static final NodeMemoryReserve GLOBAL = new NodeMemoryReserve(null);
+  }
+
   /** What a quarantine did: began it, or only changed the reason of one already standing. */
   public record Quarantine(Target target, boolean began, boolean reasonChanged) {}
 
@@ -257,7 +266,23 @@ public class Targets {
    * a target that has not is held to its slots alone, and a description-only patch is never judged.
    */
   public Target patch(UUID id, String description, Reservations reservations, Maximums maximums) {
+    return patch(id, description, reservations, maximums, null);
+  }
+
+  /**
+   * {@link #patch(UUID, String, Reservations, Maximums)} and the target's own node memory reserve
+   * (qits-2844): null leaves it, {@link NodeMemoryReserve#GLOBAL} clears it. A reserve is the
+   * operator's statement about the node and is never refused for the slots it leaves; a patch that
+   * also carries reservations or maximums is judged against the reserve it results in.
+   */
+  public Target patch(
+      UUID id,
+      String description,
+      Reservations reservations,
+      Maximums maximums,
+      NodeMemoryReserve reserve) {
     requireDescription(description);
+    requireNodeMemoryReserve(reserve);
     requireReservations(reservations);
     requireMaximums(maximums);
     Target patched =
@@ -306,6 +331,9 @@ public class Targets {
                     if (changes.containsKey(SlotType.AGENT)) {
                       target.maxAgent = changes.get(SlotType.AGENT);
                     }
+                  }
+                  if (reserve != null) {
+                    target.nodeMemoryReserveBytes = reserve.bytes();
                   }
                   if (reservations != null || maximums != null) {
                     requireMaximumsCoverReservations(target);
@@ -750,10 +778,19 @@ public class Targets {
     }
   }
 
+  /** 400 unless a reserve to set is at least 0 bytes. */
+  static void requireNodeMemoryReserve(NodeMemoryReserve reserve) {
+    if (reserve != null && reserve.bytes() != null && reserve.bytes() < 0) {
+      throw TargetRefusal.badRequest(
+          "A node memory reserve is at least 0 bytes, not " + reserve.bytes());
+    }
+  }
+
   /**
    * 400 {@link TargetRefusal#SLOTS_EXCEED_MEMORY} when {@code target}'s memory can never hold its
-   * slot settings, with placement's figures: its capacity less {@code reserveBytes}, its builder and
-   * the last charge of each type granted there.
+   * slot settings, with placement's figures: its capacity less its reserve (its own when set, else
+   * {@code reserveBytes}, the global — qits-2844), its builder and the last charge of each type
+   * granted there.
    */
   static void requireMemoryHoldsSlots(Target target, long reserveBytes) {
     String refusal =
@@ -769,8 +806,7 @@ public class Targets {
                 false,
                 true,
                 new SlotAllocator.Memory(
-                    SlotAllocator.Memory.capacity(
-                        reserveBytes, target.memoryMaxBytes, target.memoryTotalBytes),
+                    TargetAllocation.capacityOf(target, reserveBytes),
                     0,
                     TargetAllocation.lastChargesInTransaction(target.id),
                     SlotAllocator.Memory.builderOf(target.builderMemoryBytes))));

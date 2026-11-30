@@ -671,6 +671,14 @@ components:
             \ and at least that type's reservation; absent members leave theirs, an\
             \ explicit null clears one (no ceiling). 0 is a ceiling: that type never\
             \ runs here"
+        nodeMemoryReserve:
+          type: string
+          description: "The memory placement holds back on this target for the node's\
+            \ own processes, a docker size (plain bytes, or b/k/m/g in any case, binary\
+            \ multiples) or a whole number of bytes; absent leaves it, an explicit\
+            \ null clears it back to the global qits.system.targets.node-memory-reserve.\
+            \ For a node that runs more than leases, such as the platform host and\
+            \ its swarm services"
     RegisterTargetRequest:
       type: object
       properties:
@@ -1041,6 +1049,14 @@ components:
             buildkitd at once (qits-2568); null from an older runner. Placement grants
             a CI lease that builds only while fewer than this plus one such leases
             occupy the target
+        nodeMemoryReserveBytes:
+          type: integer
+          format: int64
+          description: "The memory placement holds back on this node for its own processes,\
+            \ in bytes: the target's own reserve when an operator set one (qits-2844),\
+            \ else the global qits.system.targets.node-memory-reserve. Placement sizes\
+            \ the node by the smaller of memoryMaxBytes and memoryTotalBytes less\
+            \ this"
         reportedAt:
           $ref: "#/components/schemas/Instant"
           description: When the runner last reported these
@@ -2138,7 +2154,8 @@ paths:
         - qits:agent
   /system/api/targets/{id}:
     patch:
-      summary: "Change a target's description, reservations or maximums"
+      summary: "Change a target's description, reservations, maximums or node memory\
+        \ reserve"
       operationId: patchTarget
       parameters:
       - name: id
@@ -2160,9 +2177,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Target"
         "400":
-          description: "A malformed description, reservation or maximum; SLOTS_EXCEED_MEMORY:\
-            \ the target's reported memory can never hold the maximum or the reservations,\
-            \ and the message names the limit"
+          description: "A malformed description, reservation, maximum or node memory\
+            \ reserve; SLOTS_EXCEED_MEMORY: the target's reported memory can never\
+            \ hold the maximum or the reservations, and the message names the limit"
         "404":
           description: No such target
         "409":

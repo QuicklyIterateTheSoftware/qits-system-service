@@ -71,8 +71,14 @@ slots are free. A maximum (qits-1813) is the limit, per type and optional: null 
 the patch door keeps it at or above its type's reservation. Memory is one more conjunct (qits-2362):
 `C unknown or M + Σ_{u≠t} max(0, r[u] − n[u]) × c[u] + [takes CI] × B + c ≤ C`, where `C` is the smaller of the target's
 `memory_max_bytes` (root `memory.max`) and `memory_total_bytes` (`/proc/meminfo` MemTotal) less
-`qits.system.targets.node-memory-reserve` (2g; a null figure is skipped, both null is no memory check —
-localhost and the workstation, whose root `memory.max` is `max`, are sized by MemTotal), `M` the `spec.limits.memory` charges (`DockerSizes`) of its GRANTED, RUNNING and ENDING
+the target's reserve — its own `node_memory_reserve_bytes` when an operator set one (qits-2844, the
+patch door's `nodeMemoryReserve`; null clears it), else `qits.system.targets.node-memory-reserve` (2g;
+a null figure is skipped, both null is no memory check — localhost and the workstation, whose root
+`memory.max` is `max`, are sized by MemTotal). The per-target reserve exists because localhost is the
+platform host: the platform's swarm services run there uncapped beside its leases, which the global
+reserve does not cover, so 16 − 2 = 14 GiB granted a 4g desk and a 4g agent and the host swapped
+(`NodeMemoryReserveTest`). `TargetAllocation.capacityOf` is the one sizing, for placement and the
+patch door's memory check alike; `M` the `spec.limits.memory` charges (`DockerSizes`) of its GRANTED, RUNNING and ENDING
 leases, `c[u]` the charge of the newest lease of type `u` granted there (0 if none), `c` the
 candidate's (0 without a limit; `memorySwap` is never charged), and the reserved term dropped when the
 reservations are ignored as slots (`Σ r > T`). Reservations the memory cannot meet are honoured in

@@ -179,8 +179,9 @@ reported its memory is held to its slots alone.
 
 Memory is one more conjunct (qits-2362), beside the slots and never instead of them. A target that
 reports its memory (`memoryMaxBytes`, the node's root `memory.max`, and `memoryTotalBytes`, its
-`/proc/meminfo` MemTotal) has a lease capacity of the smaller of the two less
-`qits.system.targets.node-memory-reserve` (default `2g`); a figure it does not report is skipped, so
+`/proc/meminfo` MemTotal) has a lease capacity of the smaller of the two less its node memory
+reserve — its own when an operator set one (below), else `qits.system.targets.node-memory-reserve`
+(default `2g`); a figure it does not report is skipped, so
 localhost and the workstation, whose root `memory.max` is `max`, are sized by their MemTotal; every lease is charged its
 `spec.limits.memory` (docker units, binary multiples; `memorySwap` is not charged, and a lease with no
 memory limit is charged 0 — every owner sets one today). A lease fits only when the charges of the
@@ -222,6 +223,19 @@ reservation is honoured (qits-2515): it is fixed overhead, not a reservation. Th
 `node-memory-reserve` (2g) is what the node's own processes keep — the kernel, docker, the runner —
 and no longer stands in for the builder.
 
+A target may carry its own node memory reserve (qits-2844), which replaces the global one for it
+alone. The global 2g is sized for a node that runs only leases; target `localhost` is the platform
+host itself (16 GiB), where the platform's swarm services run beside the leases, uncapped (about
+6.3 GB of JVM committed memory alone), and nothing in the global reserve covers them. Sized at
+16 − 2 = 14 GiB it was granted a 4g desk and a 4g agent and swapped; with a 10g reserve of its own it
+is sized at 6 GiB and holds one of them. `PATCH /system/api/targets/{id}` with `nodeMemoryReserve` sets
+it — a docker size (plain bytes, or b/k/m/g in any case, binary multiples) or a whole number of bytes,
+stored as `node_memory_reserve_bytes`; an explicit `null` clears it back to the global, an absent
+member leaves it, anything else is 400. A reserve is the operator's statement about the node and is
+never refused for the slots it leaves; a patch that also carries reservations or maximums is judged
+(`SLOTS_EXCEED_MEMORY`) against the reserve it results in. The target's `memory.nodeMemoryReserveBytes`
+shows the reserve in effect, its own or the global.
+
 Image-building CI leases are capped at the builder's width plus one (qits-2568). qits-ci asks for a
 CI lease with `builds: true` when the run's pipeline has a `build: true` step, and the runner reports
 its build gate's width (`BUILDER_CONCURRENT_BUILDS`, the builds qits-ci-daemon's gate lets onto the
@@ -241,7 +255,8 @@ outside their caps — not a regression.
 
     POST   /system/api/targets                       declare one; answers its install line, once
     GET    /system/api/targets[/{id}[/health]]       slots, reservations, maximums, used, login, ...
-    PATCH  /system/api/targets/{id}                  description, reservations, maximums (409
+    PATCH  /system/api/targets/{id}                  description, reservations, maximums,
+                                                     nodeMemoryReserve (409
                                                      RESERVATIONS_EXCEED_TOTAL, MAXIMUM_BELOW_RESERVATION;
                                                      400 SLOTS_EXCEED_MEMORY)
     DELETE /system/api/targets/{id}                  409 TARGET_BUSY while a lease is live; else Retire
@@ -346,7 +361,9 @@ outside their caps — not a regression.
   `kernelOomKills`, `memoryMaxBytes`, `memoryTotalBytes` since qits-2362, `builderMemoryBytes` since
   qits-2503) and each lease's (`oomKills`, `oomEvents`, `memoryPeakBytes`,
   `oomKilled`), all nullable. A target shows them as `memory {nodeOomKills, kernelOomKills,
-  memoryMaxBytes, memoryTotalBytes, builderMemoryBytes, reportedAt}`, a lease as `oomKills`, `oomScope` (`LEASE` when it hit its own limit,
+  memoryMaxBytes, memoryTotalBytes, builderMemoryBytes, builderConcurrentBuilds,
+  nodeMemoryReserveBytes, reportedAt}` (`nodeMemoryReserveBytes` is this service's figure, the reserve
+  in effect — qits-2844), a lease as `oomKills`, `oomScope` (`LEASE` when it hit its own limit,
   `NODE` otherwise, null without a kill — `Lease.oomScope`), `memoryPeakBytes`, `oomKilled`. A
   lease's counters and peak never move down and a missing value keeps the stored one, so an EXITED
   lease keeps its last sample; an old-shaped inventory changes none of them.
@@ -432,7 +449,7 @@ The targets module's keys are `qits.system.targets.*`, defaulted in
 `slot-images.{ci,workspace,desk,agent}`, `probe-image` (optional: the probe runs the newest WORKSPACE,
 else DESK, else AGENT, lease's image first), `registry-mirrors.{registry-hosts,mirror-hosts,
 upstreams}`, `runner-version-override`, `reconnect-grace=PT2M`, `commission-reconcile-interval=1h`,
-`public-url` (wss base), `estate-interval=PT1M`, `node-memory-reserve=2g` (qits-2362: a target's lease capacity is min(memoryMaxBytes, memoryTotalBytes) less this, kept for the node's own processes; the shared buildkitd is charged separately, at its reported builderMemoryBytes, on a target that takes CI — qits-2503), `healthcheck.schedule`, `healthcheck.timeout=PT5M`,
+`public-url` (wss base), `estate-interval=PT1M`, `node-memory-reserve=2g` (qits-2362: a target's lease capacity is min(memoryMaxBytes, memoryTotalBytes) less this, kept for the node's own processes; a target's own `nodeMemoryReserve` replaces it for that target, qits-2844; the shared buildkitd is charged separately, at its reported builderMemoryBytes, on a target that takes CI — qits-2503), `healthcheck.schedule`, `healthcheck.timeout=PT5M`,
 `dialback.threshold=3` and `dialback.cooloff=PT30M` (qits-1809: that many RUNNING CI leases in a row
 ended `never-dialled-back` — or CI leases that ran and EXITED before that end, qits-2382 — quarantine
 the target, and the gating `dialback` check holds it for the

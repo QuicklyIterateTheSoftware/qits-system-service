@@ -3,6 +3,7 @@ package eu.wohlben.qits.system.targets.api;
 import com.fasterxml.jackson.databind.JsonNode;
 import eu.wohlben.qits.auth.MachineAuth;
 import eu.wohlben.qits.auth.MachineIdentity;
+import eu.wohlben.qits.system.targets.control.DockerSizes;
 import eu.wohlben.qits.system.targets.control.LeaseSpecs;
 import eu.wohlben.qits.system.targets.control.TargetAllocation;
 import eu.wohlben.qits.system.targets.control.TargetEvents;
@@ -35,6 +36,7 @@ import jakarta.ws.rs.core.Response;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
@@ -158,7 +160,16 @@ public class TargetController {
                   "The most leases per type the target runs at once, 0..1024 and at least that"
                       + " type's reservation; absent members leave theirs, an explicit null clears"
                       + " one (no ceiling). 0 is a ceiling: that type never runs here")
-          JsonNode maximums) {}
+          JsonNode maximums,
+      @Schema(
+              implementation = String.class,
+              description =
+                  "The memory placement holds back on this target for the node's own processes, a"
+                      + " docker size (plain bytes, or b/k/m/g in any case, binary multiples) or a"
+                      + " whole number of bytes; absent leaves it, an explicit null clears it back to"
+                      + " the global qits.system.targets.node-memory-reserve. For a node that runs"
+                      + " more than leases, such as the platform host and its swarm services")
+          JsonNode nodeMemoryReserve) {}
 
   @Schema(name = "RotateTargetRegistrationTokenRequest")
   public record RotateTargetRegistrationTokenRequest(
@@ -346,12 +357,13 @@ public class TargetController {
   @RolesAllowed({ADMIN, ADMIN_AGENT, DESK_ADMIN, DESK, SYSTEM})
   @Operation(
       operationId = "patchTarget",
-      summary = "Change a target's description, reservations or maximums")
+      summary = "Change a target's description, reservations, maximums or node memory reserve")
   @APIResponse(responseCode = "200", description = "The target as it now is")
   @APIResponse(
       responseCode = "400",
       description =
-          "A malformed description, reservation or maximum; SLOTS_EXCEED_MEMORY: the target's"
+          "A malformed description, reservation, maximum or node memory reserve;"
+              + " SLOTS_EXCEED_MEMORY: the target's"
               + " reported memory can never hold the maximum or the reservations, and the message"
               + " names the limit")
   @APIResponse(responseCode = "404", description = "No such target")
@@ -363,20 +375,23 @@ public class TargetController {
   public TargetViews.TargetDto patch(@PathParam("id") String id, PatchTargetRequest request) {
     requireMachineAudience();
     PatchTargetRequest change =
-        request == null ? new PatchTargetRequest(null, null, null) : request;
+        request == null ? new PatchTargetRequest(null, null, null, null) : request;
     UUID targetId = targetId(id);
     Targets.Maximums maximums = maximums(change.maximums());
+    Targets.NodeMemoryReserve reserve = nodeMemoryReserve(change.nodeMemoryReserve());
     Target patched =
         targets.patch(
             targetId,
             change.description(),
             change.reservations() == null ? null : change.reservations().reservations(),
-            maximums);
+            maximums,
+            reserve);
     if (change.reservations() != null) {
       registry.estateChanged(targetId);
     }
-    if (change.reservations() != null || maximums != null) {
-      // A lowered reservation or a raised or cleared maximum may admit a queued lease now.
+    if (change.reservations() != null || maximums != null || reserve != null) {
+      // A lowered reservation, a raised or cleared maximum or a lowered reserve may admit a queued
+      // lease now.
       allocation.requestPass();
     }
     return views.view(patched);
@@ -731,6 +746,33 @@ public class TargetController {
       }
     }
     return new Targets.Maximums(changes);
+  }
+
+  /**
+   * A patch's {@code nodeMemoryReserve} (qits-2844): absent changes nothing, an explicit null clears
+   * it back to the global, a docker size ({@link DockerSizes#parse}) or a whole number of bytes sets
+   * it. Anything else is a 400.
+   */
+  static Targets.NodeMemoryReserve nodeMemoryReserve(JsonNode given) {
+    if (given == null || given.isMissingNode()) {
+      return null;
+    }
+    if (given.isNull()) {
+      return Targets.NodeMemoryReserve.GLOBAL;
+    }
+    OptionalLong bytes = OptionalLong.empty();
+    if (given.isTextual()) {
+      bytes = DockerSizes.parse(given.textValue());
+    } else if (given.isIntegralNumber() && given.canConvertToLong() && given.longValue() >= 0) {
+      bytes = OptionalLong.of(given.longValue());
+    }
+    if (bytes.isEmpty()) {
+      throw TargetRefusal.badRequest(
+          "A node memory reserve is a docker size (plain bytes, or b/k/m/g in any case, such as"
+              + " 10g), or null for the global reserve; not "
+              + given);
+    }
+    return new Targets.NodeMemoryReserve(bytes.getAsLong());
   }
 
   /** The {@code slots} of an optional rotate body: absent, empty, {@code {}} or null is none. */

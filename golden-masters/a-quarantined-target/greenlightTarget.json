@@ -50,6 +50,7 @@
     "memoryTotalBytes": null,
     "builderMemoryBytes": null,
     "builderConcurrentBuilds": null,
+    "nodeMemoryReserveBytes": 2147483648,
     "reportedAt": null
   }
 }
