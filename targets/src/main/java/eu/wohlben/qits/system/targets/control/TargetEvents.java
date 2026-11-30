@@ -10,6 +10,7 @@ import eu.wohlben.qits.system.targets.events.TargetDeleted;
 import eu.wohlben.qits.system.targets.events.TargetLeaseChanged;
 import eu.wohlben.qits.system.targets.events.TargetLoginChanged;
 import eu.wohlben.qits.system.targets.events.TargetOomKilled;
+import eu.wohlben.qits.system.targets.projects.ProjectSlugs;
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.ManagedContext;
 import jakarta.annotation.PreDestroy;
@@ -21,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import org.jboss.logging.Logger;
 
 /**
@@ -46,6 +48,8 @@ public class TargetEvents {
 
   @Inject QitsEventBus bus;
 
+  @Inject ProjectSlugs projectSlugs;
+
   private final ExecutorService publisher =
       Executors.newSingleThreadExecutor(
           r -> {
@@ -54,8 +58,14 @@ public class TargetEvents {
             return t;
           });
 
-  /** {@link TargetLeaseChanged} for {@code lease} as it is now. */
+  /**
+   * {@link TargetLeaseChanged} for {@code lease} as it is now, naming the slug of the project the
+   * lease belongs to (qits-2907). Which project is read off the row here, on the caller's thread;
+   * the slug is resolved on the publisher's, so a read of qits-projects never sits inside the
+   * caller's transaction.
+   */
   public void leaseChanged(Lease lease) {
+    UUID project = ProjectSlugs.projectOf(lease);
     announce(
         new TargetLeaseChanged(
             lease.id.toString(),
@@ -68,7 +78,11 @@ public class TargetEvents {
             lease.detail,
             lease.oomKills,
             lease.oomScope(),
-            Instant.now()));
+            Instant.now()),
+        project == null
+            ? UnaryOperator.identity()
+            : event ->
+                ((TargetLeaseChanged) event).withProjectId(projectSlugs.slugOf(project)));
   }
 
   /** {@link TargetOomKilled}: the target's node counter rose by {@code delta} (qits-1818). */
@@ -119,11 +133,28 @@ public class TargetEvents {
   }
 
   void announce(QitsEvent event) {
+    announce(event, UnaryOperator.identity());
+  }
+
+  /**
+   * {@code event}, completed by {@code complete} on the publisher's thread — a step that may read a
+   * peer, kept off the caller's. A {@code complete} that throws publishes {@code event} as it is.
+   */
+  private void announce(QitsEvent event, UnaryOperator<QitsEvent> complete) {
     UUID parent = CausationScope.current();
     try {
-      publisher.execute(() -> publish(event, parent));
+      publisher.execute(() -> publish(completed(event, complete), parent));
     } catch (RejectedExecutionException stopped) {
       LOG.warnf("%s %s not published: this process is stopping", event.signature(), event.eventId());
+    }
+  }
+
+  private static QitsEvent completed(QitsEvent event, UnaryOperator<QitsEvent> complete) {
+    try {
+      return complete.apply(event);
+    } catch (RuntimeException e) {
+      LOG.warnf("%s %s published incomplete: %s", event.signature(), event.eventId(), e.toString());
+      return event;
     }
   }
 

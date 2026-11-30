@@ -56,6 +56,11 @@ its schedules in it; `service/` discovers them through the jar's jandex index. T
                TargetAddresses, TargetLoginCommand, TargetInstallScript, TargetCommissionReconcile,
                SocketBearerLifetime, TargetSignIns
     idp/       TargetRunnerCommissioner (kinds target-runner, target-runner-registration)
+    projects/  ProjectSlugs, ProjectListing, HttpProjectListing (qits-2907): the slug of the
+               project a lease belongs to, which TargetLeaseChanged names as `projectId` — the
+               lease's own project_id, else a qits-projects DESK lease's ownerRef; the slug read
+               from qits-projects' GET /projects with the `qits` client bearer, kept, off the
+               caller's thread, null when it cannot be had. Pact: ProjectsConsumerPactTest
     events/    TargetLeaseChanged, TargetLoginChanged, TargetConnectionChanged, TargetOomKilled
                (qits-eventstream),
                SoftwareReleaseListener (durable, consumes qits-ci's SoftwareRelease)
