@@ -68,6 +68,9 @@ public interface TargetsConfig {
 
   Docker docker();
 
+  /** The issues filed when a harness sign-in is missing or dead (qits-2904, {@code issues/}). */
+  LoginIssues loginIssues();
+
   /** Sent to every runner in its {@code ack}. */
   interface RegistryMirrors {
     Optional<List<String>> registryHosts();
@@ -114,5 +117,25 @@ public interface TargetsConfig {
     Duration patience();
 
     Duration requestTimeout();
+  }
+
+  interface LoginIssues {
+    /** The kill switch: false files and resolves nothing. */
+    boolean enabled();
+
+    /** The harnesses the platform depends on: only these get an issue. */
+    List<String> harnesses();
+
+    /** The project the issues are filed in, its slug or id. */
+    String project();
+
+    /** How often a pass runs besides the nudges, retrying what could not be filed or resolved. */
+    Duration sweep();
+
+    /** qits-projects' API base, {@code …/projects/api}. */
+    String projectsUrl();
+
+    /** qits-egress's API base, {@code …/egress/api}. */
+    String egressUrl();
   }
 }
