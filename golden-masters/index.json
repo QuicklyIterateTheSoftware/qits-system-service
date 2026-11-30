@@ -2323,6 +2323,116 @@
       ]
     },
     {
+      "name": "a target sized by its memory",
+      "slug": "a-target-sized-by-its-memory",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-sized-by-its-memory/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "slots": 2
+          },
+          "status": 200,
+          "file": "a-target-sized-by-its-memory/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "recalculateTargetSlots",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/slots/recalculate",
+          "status": 200,
+          "file": "a-target-sized-by-its-memory/recalculateTargetSlots.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with a slots setting",
+      "slug": "a-target-with-a-slots-setting",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "slots": null
+          },
+          "status": 200,
+          "file": "a-target-with-a-slots-setting/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a target with its own memory reserve",
       "slug": "a-target-with-its-own-memory-reserve",
       "params": {

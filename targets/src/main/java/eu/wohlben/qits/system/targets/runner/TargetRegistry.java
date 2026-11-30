@@ -293,7 +293,8 @@ public class TargetRegistry implements TargetPresence {
 
   /**
    * The runner said who it is: version against the pin, then the capability, then what it said is
-   * recorded (its slots are the target's total), the same-version rule settled, and it is answered.
+   * recorded (its slots are the target's reported total, one figure of the effective one,
+   * qits-2940), the same-version rule settled, and it is answered with the effective total.
    */
   public Greeting onHello(Session session, Hello hello) {
     session.greeting = true;
@@ -741,6 +742,23 @@ public class TargetRegistry implements TargetPresence {
           }
         },
         "the login probe image");
+  }
+
+  @Override
+  public void slotsChanged(UUID targetId) {
+    if (targetId == null) {
+      return;
+    }
+    async(
+        () -> {
+          Session session = serving(targetId);
+          if (session != null) {
+            reAck(session);
+            sendEstate(session);
+          }
+        },
+        "the slots of target " + targetId);
+    allocation.requestPass();
   }
 
   /** {@code probeLogin} to the target's serving connection; false when none took it. */

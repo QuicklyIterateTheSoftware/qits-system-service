@@ -476,6 +476,33 @@ class GoldenMasterRecordingTest {
               200,
               "{\"nodeMemoryReserve\":null}",
               Map.of()),
+          // qits-2940: the slots total sized by the memory, an operator's setting set and cleared,
+          // and the recalculation door.
+          call(ProviderStates.A_TARGET_SIZED_BY_ITS_MEMORY, "getTarget", "GET", TARGET, 200, null, Map.of()),
+          call(
+              ProviderStates.A_TARGET_SIZED_BY_ITS_MEMORY,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"slots\":2}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_SIZED_BY_ITS_MEMORY,
+              "recalculateTargetSlots",
+              "POST",
+              TARGET + "/slots/recalculate",
+              200,
+              null,
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_WITH_A_SLOTS_SETTING,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"slots\":null}",
+              Map.of()),
           call(
               ProviderStates.A_DECLARED_TARGET,
               "greenlightTarget",

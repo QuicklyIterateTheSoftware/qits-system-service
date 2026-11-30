@@ -42,6 +42,7 @@ public final class TargetRows {
               target.id = id;
               target.name = name;
               target.slotsTotal = slots;
+              target.slotsReported = slots;
               target.clientId = clientId;
               target.registeredAt = clientId == null ? null : T0;
               target.loginClaude = LoginValue.UNKNOWN;

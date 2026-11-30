@@ -117,6 +117,53 @@ class TargetRunnerSocketTest {
   }
 
   @Test
+  void aMovedTotalIsAckedToTheServingRunner() throws Exception {
+    // qits-2940: a 6g CI lease ran here, so the memory the node reports sizes the total.
+    UUID ran = UUID.randomUUID();
+    TargetRows.lease(
+        ran,
+        eu.wohlben.qits.system.targets.entity.SlotType.CI,
+        "qits-ci",
+        "run-0",
+        LeaseState.ENDED,
+        target);
+    TargetRows.memoryLimit(ran, "6g");
+    long gib = 1024L * 1024 * 1024;
+    try (FakeTargetRunner runner = greetedRunner()) {
+      // 31.2 − 2 − 8 = 21.2 GiB: three, not the four its hello said.
+      runner.inventory(
+          List.of(),
+          List.of(),
+          new eu.wohlben.qits.systemrunner.protocol.NodeMemory(
+              null, null, null, (long) (31.2 * gib), 8 * gib));
+      runner.await(Ack.class, a -> a.slots() == 3);
+      Target row = TargetRows.reloadTarget(target);
+      assertEquals(3, row.slotsTotal);
+      assertEquals(Integer.valueOf(4), row.slotsReported);
+      // An operator's setting below it is acked too, and clearing it acks the memory's again.
+      String operator = ContractBearers.bearer("an-operator", "qits:admin");
+      given()
+          .header("Authorization", operator)
+          .contentType("application/json")
+          .body("{\"slots\":2}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("slotsTotal", equalTo(2));
+      runner.await(Ack.class, a -> a.slots() == 2);
+      given()
+          .header("Authorization", operator)
+          .contentType("application/json")
+          .body("{\"slots\":null}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("slotsTotal", equalTo(3));
+      runner.await(Ack.class, a -> a.slots() == 3);
+    }
+  }
+
+  @Test
   void aPassingHealthCheckReinstatesTheTarget() throws Exception {
     try (FakeTargetRunner runner = greetedRunner()) {
       Target row = TargetRows.reloadTarget(target);

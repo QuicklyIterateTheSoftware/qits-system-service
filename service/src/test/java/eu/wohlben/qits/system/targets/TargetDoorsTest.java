@@ -291,19 +291,43 @@ class TargetDoorsTest {
   @Test
   void reservationsTheMemoryCannotAllHonourAreRefusedAndNothingIsKept() {
     UUID id = workstation();
+    // qits-2940: the memory holds three 6g CI leases, so the patch's total is 3 and six reserved
+    // exceed it before the memory is asked.
     patch(id, "{\"reservations\":{\"ci\":6},\"description\":\"not kept\"}")
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("RESERVATIONS_EXCEED_TOTAL"))
+        .body(
+            "message",
+            equalTo("The reservations sum to 6, above the 3 slot(s) of target workstation's total"));
+    Target row = targets.get(id);
+    assertEquals(0, row.reservedCi);
+    assertNull(row.description);
+    assertEquals(6, row.slotsTotal, "a refused patch keeps nothing, its recalculation included");
+    patch(id, "{\"reservations\":{\"ci\":3}}").then().statusCode(200).body("reservations.ci", equalTo(3));
+  }
+
+  @Test
+  void aMaximumWithinTheTotalTheMemoryCannotReachIsStillRefused() {
+    UUID id = workstation();
+    // A 4g workspace ran there too: with CI reserved the builder is off for it as well, so 21.2 GiB
+    // holds five workspaces, and the total the patch results in is 5 (qits-2940).
+    UUID workspace = UUID.randomUUID();
+    TargetRows.lease(workspace, SlotType.WORKSPACE, "qits-workspaces", "w-1", LeaseState.ENDED, id);
+    TargetRows.memoryLimit(workspace, "4g");
+    patch(id, "{\"reservations\":{\"ci\":1,\"workspace\":2}}")
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(5));
+    patch(id, "{\"maximums\":{\"workspace\":6}}")
         .then()
         .statusCode(400)
         .body("code", equalTo("SLOTS_EXCEED_MEMORY"))
         .body(
             "message",
             equalTo(
-                "target workstation can honour at most 3 CI reserved lease(s) of 6 GiB"
-                    + " (29.2 GiB less the 8 GiB builder), not 6 CI"));
-    Target row = targets.get(id);
-    assertEquals(0, row.reservedCi);
-    assertNull(row.description);
-    patch(id, "{\"reservations\":{\"ci\":3}}").then().statusCode(200).body("reservations.ci", equalTo(3));
+                "target workstation holds at most 5 WORKSPACE lease(s) of 4 GiB"
+                    + " (29.2 GiB less the 8 GiB builder), not 6"));
   }
 
   @Test
@@ -329,11 +353,179 @@ class TargetDoorsTest {
         .statusCode(200)
         .body("description", equalTo("the workstation"))
         .body("reservations.ci", equalTo(6));
-    // Any patch that carries slots is judged on the resulting state, not only the members changed.
+    // Any patch that carries slots is judged on the resulting state, not only the members changed:
+    // its recalculation sizes the workstation at 3, below the six reserved (qits-2940).
     patch(id, "{\"maximums\":{\"workspace\":1}}")
         .then()
-        .statusCode(400)
-        .body("code", equalTo("SLOTS_EXCEED_MEMORY"));
+        .statusCode(409)
+        .body("code", equalTo("RESERVATIONS_EXCEED_TOTAL"));
+  }
+
+  // --- the slots total: setting, memory, hello (qits-2940) -------------------------------------
+
+  private static Response recalculate(UUID id) {
+    return admin().post(API + "/" + id + "/slots/recalculate");
+  }
+
+  @Test
+  void theRecalculateDoorSizesTheTotalByTheMemoryNotTheHello() {
+    UUID id = workstation();
+    // The row stands as the hello wrote it: 6, never recalculated.
+    assertEquals(6, targets.get(id).slotsTotal);
+    recalculate(id)
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(3))
+        .body("slots.setting", nullValue())
+        .body("slots.byMemory", equalTo(3))
+        .body("slots.reported", equalTo(6))
+        .body("slots.source", equalTo("MEMORY"));
+    Target row = targets.get(id);
+    assertEquals(3, row.slotsTotal);
+    assertEquals(Integer.valueOf(3), row.slotsByMemory);
+    assertEquals(Integer.valueOf(6), row.slotsReported);
+    admin()
+        .get(API)
+        .then()
+        .statusCode(200)
+        .body("find { it.name == 'workstation' }.slots.source", equalTo("MEMORY"));
+    recalculate(UUID.randomUUID()).then().statusCode(404);
+    admin().post(API + "/not-a-uuid/slots/recalculate").then().statusCode(404);
+    as("dyn-agent", "qits:agent").post(API + "/" + id + "/slots/recalculate").then().statusCode(403);
+    for (String role : new String[] {"qits:admin-agent", "qits:desk-admin", "qits:desk", "qits:system"}) {
+      as("a-writer", role).post(API + "/" + id + "/slots/recalculate").then().statusCode(200);
+    }
+  }
+
+  @Test
+  void aTargetWithoutMemoryOrPriceKeepsWhatItsRunnerReported() {
+    // No lease was ever granted anywhere: no type has a price, whatever the memory.
+    UUID unpriced = UUID.randomUUID();
+    TargetRows.target(unpriced, "lab", 4, "client-lab", false);
+    TargetRows.memory(unpriced, 16 * GIB, null);
+    recalculate(unpriced)
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(4))
+        .body("slots.byMemory", nullValue())
+        .body("slots.reported", equalTo(4))
+        .body("slots.source", equalTo("REPORTED"));
+    // Priced, but no memory reported.
+    UUID id = workstation();
+    TargetRows.memory(id, null, null);
+    recalculate(id)
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(6))
+        .body("slots.byMemory", nullValue())
+        .body("slots.source", equalTo("REPORTED"));
+    // The other one is priced now too, by the estate's newest CI charge: (16 − 2) / 6 = 2.
+    recalculate(unpriced)
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(2))
+        .body("slots.source", equalTo("MEMORY"));
+  }
+
+  @Test
+  void aSlotsSettingCapsTheTotalAndAnExplicitNullClearsIt() {
+    UUID id = workstation();
+    patch(id, "{\"slots\":2}")
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(2))
+        .body("slots.setting", equalTo(2))
+        .body("slots.byMemory", equalTo(3))
+        .body("slots.source", equalTo("SETTING"));
+    assertEquals(Integer.valueOf(2), targets.get(id).slotsSetting);
+    // A patch that does not name it keeps it.
+    patch(id, "{\"description\":\"the workstation\"}")
+        .then()
+        .statusCode(200)
+        .body("slots.setting", equalTo(2))
+        .body("slotsTotal", equalTo(2));
+    // A setting above the memory's figure is kept, and the memory is the total.
+    patch(id, "{\"slots\":5}")
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(3))
+        .body("slots.setting", equalTo(5))
+        .body("slots.source", equalTo("MEMORY"));
+    patch(id, "{\"slots\":null}")
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(3))
+        .body("slots.setting", nullValue())
+        .body("slots.source", equalTo("MEMORY"));
+    assertNull(targets.get(id).slotsSetting);
+  }
+
+  @Test
+  void aSettingBelowTheReservationsOrMalformedIsRefusedAndNothingIsKept() {
+    UUID id = workstation();
+    patch(id, "{\"reservations\":{\"ci\":2}}").then().statusCode(200).body("slotsTotal", equalTo(3));
+    patch(id, "{\"slots\":1,\"description\":\"not kept\"}")
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("RESERVATIONS_EXCEED_TOTAL"));
+    for (String bad : new String[] {"-1", "1025", "\"two\"", "2.5", "true", "{}"}) {
+      patch(id, "{\"slots\":" + bad + ",\"description\":\"not kept\"}")
+          .then()
+          .statusCode(400)
+          .body("message", startsWith("A slots setting is"));
+    }
+    Target row = targets.get(id);
+    assertNull(row.slotsSetting);
+    assertNull(row.description);
+    patch(id, "{\"slots\":0,\"reservations\":{\"ci\":0}}")
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(0))
+        .body("slots.source", equalTo("SETTING"));
+  }
+
+  @Test
+  void aNodeMemoryReservePatchRecalculatesTheTotal() {
+    UUID id = localhost();
+    // 16 − 2 = 14 GiB holds three 4g desks or agents.
+    recalculate(id).then().statusCode(200).body("slotsTotal", equalTo(3));
+    // 16 − 10 = 6 GiB holds one; a reserve is never refused for the slots it leaves.
+    patch(id, "{\"nodeMemoryReserve\":\"10g\"}")
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(1))
+        .body("slots.byMemory", equalTo(1))
+        .body("slots.source", equalTo("MEMORY"));
+    patch(id, "{\"nodeMemoryReserve\":null}").then().statusCode(200).body("slotsTotal", equalTo(3));
+  }
+
+  @Test
+  void aMemoryReportMovesTheTotalAndAHelloNoLongerDoes() {
+    UUID id = workstation();
+    TargetRows.memory(id, null, null);
+    long builder = 8 * GIB;
+    targets.recordMemory(id, null, null, null, (long) (31.2 * GIB), builder);
+    assertEquals(3, targets.get(id).slotsTotal);
+    // The node shrank: 25 − 2 − 8 = 15 GiB, two 6g CI leases. Never refused, even below the
+    // reservations; the slots health check reports that.
+    io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+        .run(() -> Target.<Target>findById(id).reservedCi = 3);
+    targets.recordMemory(id, null, null, null, 25 * GIB, builder);
+    Target shrunk = targets.get(id);
+    assertEquals(2, shrunk.slotsTotal);
+    assertEquals(Target.SlotsSource.MEMORY, shrunk.slotsSource());
+    // It grew: 64 − 2 − 8 = 54 GiB, nine.
+    targets.recordMemory(id, null, null, null, 64 * GIB, builder);
+    assertEquals(9, targets.get(id).slotsTotal);
+    // A hello says 8: it is the reported figure, and the memory's still decides.
+    targets.recordHello(id, 8, "2026.1130.1", null, null);
+    Target greeted = targets.get(id);
+    assertEquals(9, greeted.slotsTotal);
+    assertEquals(Integer.valueOf(8), greeted.slotsReported);
+    // A report without memory figures leaves the hello's.
+    targets.recordMemory(id, null, null, null, null, null);
+    assertEquals(8, targets.get(id).slotsTotal);
+    assertEquals(Target.SlotsSource.REPORTED, targets.get(id).slotsSource());
   }
 
   // --- a target's own node memory reserve (qits-2844) ------------------------------------------

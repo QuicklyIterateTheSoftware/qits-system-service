@@ -679,6 +679,13 @@ components:
             \ null clears it back to the global qits.system.targets.node-memory-reserve.\
             \ For a node that runs more than leases, such as the platform host and\
             \ its swarm services"
+        slots:
+          type: integer
+          format: int32
+          description: "The operator's ceiling on the slots total (qits-2940), 0..1024:\
+            \ the total is the smaller of this and what the target's memory holds.\
+            \ Absent leaves it, an explicit null clears it, so the memory's figure\
+            \ (or, with no memory, the runner's hello) is the total again"
     RegisterTargetRequest:
       type: object
       properties:
@@ -700,7 +707,7 @@ components:
           type: integer
           format: int32
           description: "The slots total the new install line carries, 0..1024 and\
-            \ at least the reservations' sum; absent is the reported total, or the\
+            \ at least the reservations' sum; absent is the effective total, or the\
             \ reservations' sum when that is more. Not stored: the runner reports\
             \ its total"
     SecretSummary:
@@ -869,7 +876,13 @@ components:
         slotsTotal:
           type: integer
           format: int32
-          description: What the runner said in its last hello
+          description: "The effective slots total placement grants against (qits-2940):\
+            \ the smaller of slots.setting and slots.byMemory where either is known,\
+            \ else slots.reported, else 0"
+        slots:
+          $ref: "#/components/schemas/TargetSlots"
+          description: "The figures slotsTotal is chosen from, and which one it is"
+          type: object
         reservations:
           $ref: "#/components/schemas/SlotCounts"
           description: "Slots reserved per type. Not a limit: a type may use more\
@@ -1170,6 +1183,36 @@ components:
         code:
           type: string
           description: The code the browser showed after the sign-in
+    TargetSlots:
+      type: object
+      properties:
+        setting:
+          type: integer
+          format: int32
+          description: "The operator's ceiling on the total (PATCH slots), 0..1024;\
+            \ null is none"
+        byMemory:
+          type: integer
+          format: int32
+          description: "The most leases of one type the target's memory holds at the\
+            \ last recalculation: its capacity less its node memory reserve (and its\
+            \ builder for CI, or for every type once CI is reserved) over each type's\
+            \ last charge there, else the estate's newest; null when it reported no\
+            \ memory or no type has a price"
+        reported:
+          type: integer
+          format: int32
+          description: What the runner said in its last hello (QITS_SYSTEM_RUNNER_SLOTS);
+            null before one
+        source:
+          type: string
+          description: "Which figure slotsTotal is: SETTING when the setting is at\
+            \ or below byMemory (or byMemory is null), MEMORY when byMemory is below\
+            \ the setting (or there is no setting), REPORTED when both are null"
+          enum:
+          - SETTING
+          - MEMORY
+          - REPORTED
     TaskSummary:
       type: object
       properties:
@@ -2186,8 +2229,8 @@ paths:
         - qits:agent
   /system/api/targets/{id}:
     patch:
-      summary: "Change a target's description, reservations, maximums or node memory\
-        \ reserve"
+      summary: "Change a target's description, reservations, maximums, node memory\
+        \ reserve or slots setting"
       operationId: patchTarget
       parameters:
       - name: id
@@ -2209,15 +2252,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/Target"
         "400":
-          description: "A malformed description, reservation, maximum or node memory\
-            \ reserve; SLOTS_EXCEED_MEMORY: the target's reported memory can never\
-            \ hold the maximum or the reservations, and the message names the limit"
+          description: "A malformed description, reservation, maximum, node memory\
+            \ reserve or slots setting; SLOTS_EXCEED_MEMORY: the target's reported\
+            \ memory can never hold the maximum or the reservations, and the message\
+            \ names the limit"
         "404":
           description: No such target
         "409":
-          description: "RESERVATIONS_EXCEED_TOTAL: their sum is above the total the\
-            \ runner reports; MAXIMUM_BELOW_RESERVATION: a type's maximum is below\
-            \ its reservation"
+          description: "RESERVATIONS_EXCEED_TOTAL: their sum is above the target's\
+            \ effective slots total as the patch leaves it; MAXIMUM_BELOW_RESERVATION:\
+            \ a type's maximum is below its reservation"
         "401":
           description: Not Authorized
         "403":
@@ -3024,6 +3068,40 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/targets/{id}/slots/recalculate:
+    post:
+      summary: "Recalculate a target's slots total from its memory, its setting and\
+        \ its runner's hello"
+      operationId: recalculateTargetSlots
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The target as it now is. A moved total is acked to its runner
+            and may grant queued leases
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "404":
+          description: No such target
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
   /system/api/terminals:
     post:
       summary: Open
