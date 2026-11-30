@@ -162,6 +162,30 @@ public class Target extends PanacheEntityBase implements CausedRow {
   public Integer builderConcurrentBuilds;
 
   /**
+   * The host's available memory ({@code /proc/meminfo} {@code MemAvailable}) as the runner last
+   * reported it (qits-2844). The runner's container reads the host's {@code /proc/meminfo}, so this
+   * is the physical host's figure, not the node's cgroup's. Shown only; placement does not read it.
+   * Null before a runner reported it, or from a runner too old to.
+   */
+  @Column(name = "memory_available_bytes")
+  public Long memoryAvailableBytes;
+
+  /** The host's swap ({@code /proc/meminfo} {@code SwapTotal}), as {@link #memoryAvailableBytes}. */
+  @Column(name = "swap_total_bytes")
+  public Long swapTotalBytes;
+
+  /** The host's free swap ({@code /proc/meminfo} {@code SwapFree}), as {@link #memoryAvailableBytes}. */
+  @Column(name = "swap_free_bytes")
+  public Long swapFreeBytes;
+
+  /**
+   * The host's memory pressure ({@code /proc/pressure/memory} {@code full avg300}, 0–100: the share
+   * of the last five minutes every non-idle task stalled on memory), as {@link #memoryAvailableBytes}.
+   */
+  @Column(name = "memory_pressure_full_avg300")
+  public Double memoryPressureFullAvg300;
+
+  /**
    * The memory placement holds back on this target for the node's own processes, in bytes, set by
    * an operator (qits-2844); null is {@code qits.system.targets.node-memory-reserve}. The platform
    * host runs the platform's own services beside its leases, which the global reserve does not

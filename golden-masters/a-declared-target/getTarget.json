@@ -50,6 +50,10 @@
     "memoryTotalBytes": null,
     "builderMemoryBytes": null,
     "builderConcurrentBuilds": null,
+    "memoryAvailableBytes": null,
+    "swapTotalBytes": null,
+    "swapFreeBytes": null,
+    "memoryPressureFullAvg300": null,
     "nodeMemoryReserveBytes": 2147483648,
     "reportedAt": null
   }

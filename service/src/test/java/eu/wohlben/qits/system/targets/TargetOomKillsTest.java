@@ -57,6 +57,16 @@ class TargetOomKillsTest {
   /** The shared buildkitd's cap a qits-2503 runner reports: one concurrent build at 6 GiB. */
   private static final long NODE_BUILDER = 6L * 1024L * MIB;
 
+  /** The host's MemAvailable, SwapTotal and SwapFree a qits-2844 runner reports. */
+  private static final long HOST_AVAILABLE = 3L * 1024L * MIB;
+
+  private static final long HOST_SWAP = 4L * 1024L * MIB;
+
+  private static final long HOST_SWAP_FREE = 2560L * MIB;
+
+  /** The host's /proc/pressure/memory full avg300 a qits-2844 runner reports. */
+  private static final double HOST_PRESSURE = 12.5;
+
   private static final eu.wohlben.qits.systemrunner.protocol.LeaseState RUNNING =
       eu.wohlben.qits.systemrunner.protocol.LeaseState.RUNNING;
 
@@ -269,7 +279,59 @@ class TargetOomKillsTest {
           .get("/system/api/targets/" + target)
           .then()
           .statusCode(200)
+          .body("memory.builderConcurrentBuilds", equalTo(1))
+          .body("memory.memoryAvailableBytes", nullValue())
+          .body("memory.swapTotalBytes", nullValue())
+          .body("memory.swapFreeBytes", nullValue())
+          .body("memory.memoryPressureFullAvg300", nullValue());
+      Target older = TargetRows.reloadTarget(target);
+      assertNull(older.memoryAvailableBytes, "a runner before qits-2844 reports no MemAvailable");
+      assertNull(older.swapTotalBytes);
+      assertNull(older.swapFreeBytes);
+      assertNull(older.memoryPressureFullAvg300);
+
+      // qits-2844: the host's available memory, swap and pressure are stored and shown.
+      runner.inventory(
+          List.of(),
+          List.of(),
+          new NodeMemory(
+              6L,
+              9L,
+              NODE_MAX,
+              NODE_TOTAL,
+              NODE_BUILDER,
+              1,
+              HOST_AVAILABLE,
+              HOST_SWAP,
+              HOST_SWAP_FREE,
+              HOST_PRESSURE));
+      until(
+          "the host's memory facts",
+          () -> Long.valueOf(HOST_AVAILABLE).equals(TargetRows.reloadTarget(target).memoryAvailableBytes));
+      Target reported = TargetRows.reloadTarget(target);
+      assertEquals(Long.valueOf(HOST_SWAP), reported.swapTotalBytes);
+      assertEquals(Long.valueOf(HOST_SWAP_FREE), reported.swapFreeBytes);
+      assertEquals(Double.valueOf(HOST_PRESSURE), reported.memoryPressureFullAvg300);
+      agent()
+          .get("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("memory.memoryAvailableBytes", equalTo(HOST_AVAILABLE))
+          .body("memory.swapTotalBytes", equalTo(HOST_SWAP))
+          .body("memory.swapFreeBytes", equalTo(HOST_SWAP_FREE))
+          .body("memory.memoryPressureFullAvg300", equalTo((float) HOST_PRESSURE))
           .body("memory.builderConcurrentBuilds", equalTo(1));
+
+      // A report without them (an older runner again) clears them, as every other node fact.
+      runner.inventory(
+          List.of(), List.of(), new NodeMemory(6L, 9L, NODE_MAX, NODE_TOTAL, NODE_BUILDER, 1));
+      until(
+          "the facts cleared",
+          () -> TargetRows.reloadTarget(target).memoryAvailableBytes == null);
+      Target cleared = TargetRows.reloadTarget(target);
+      assertNull(cleared.swapTotalBytes);
+      assertNull(cleared.swapFreeBytes);
+      assertNull(cleared.memoryPressureFullAvg300);
     }
   }
 
@@ -319,6 +381,10 @@ class TargetOomKillsTest {
           .body("memory.memoryMaxBytes", nullValue())
           .body("memory.memoryTotalBytes", nullValue())
           .body("memory.builderMemoryBytes", nullValue())
+          .body("memory.memoryAvailableBytes", nullValue())
+          .body("memory.swapTotalBytes", nullValue())
+          .body("memory.swapFreeBytes", nullValue())
+          .body("memory.memoryPressureFullAvg300", nullValue())
           .body("memory.reportedAt", nullValue());
 
       runner.inventory(

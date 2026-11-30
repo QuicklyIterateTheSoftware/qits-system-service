@@ -589,6 +589,38 @@ public class Targets {
       Long memoryTotalBytes,
       Long builderMemoryBytes,
       Integer builderConcurrentBuilds) {
+    return recordMemory(
+        id,
+        nodeOomKills,
+        kernelOomKills,
+        memoryMaxBytes,
+        memoryTotalBytes,
+        builderMemoryBytes,
+        builderConcurrentBuilds,
+        null,
+        null,
+        null,
+        null);
+  }
+
+  /**
+   * {@link #recordMemory(UUID, Long, Long, Long, Long, Long, Integer)} with the host's available
+   * memory, swap and memory pressure (qits-2844, {@code node.memoryAvailableBytes},
+   * {@code swapTotalBytes}, {@code swapFreeBytes}, {@code memoryPressureFullAvg300}): null from a
+   * runner too old to report them. Shown only; placement does not read them.
+   */
+  public MemoryRecorded recordMemory(
+      UUID id,
+      Long nodeOomKills,
+      Long kernelOomKills,
+      Long memoryMaxBytes,
+      Long memoryTotalBytes,
+      Long builderMemoryBytes,
+      Integer builderConcurrentBuilds,
+      Long memoryAvailableBytes,
+      Long swapTotalBytes,
+      Long swapFreeBytes,
+      Double memoryPressureFullAvg300) {
     return QuarkusTransaction.requiringNew()
         .call(
             () -> {
@@ -604,6 +636,10 @@ public class Targets {
               target.memoryTotalBytes = memoryTotalBytes;
               target.builderMemoryBytes = builderMemoryBytes;
               target.builderConcurrentBuilds = builderConcurrentBuilds;
+              target.memoryAvailableBytes = memoryAvailableBytes;
+              target.swapTotalBytes = swapTotalBytes;
+              target.swapFreeBytes = swapFreeBytes;
+              target.memoryPressureFullAvg300 = memoryPressureFullAvg300;
               target.memoryReportedAt = Instant.now();
               if (before == null || after == null || after <= before) {
                 return new MemoryRecorded(target, 0, List.of());

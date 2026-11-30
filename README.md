@@ -359,11 +359,17 @@ outside their caps — not a regression.
   the audit is not itself audited.
 - **OOM kills** (qits-1818): an `inventory` carries the node's memory (`nodeOomKills`,
   `kernelOomKills`, `memoryMaxBytes`, `memoryTotalBytes` since qits-2362, `builderMemoryBytes` since
-  qits-2503) and each lease's (`oomKills`, `oomEvents`, `memoryPeakBytes`,
+  qits-2503, `memoryAvailableBytes`, `swapTotalBytes`, `swapFreeBytes` and
+  `memoryPressureFullAvg300` since qits-2844) and each lease's (`oomKills`, `oomEvents`, `memoryPeakBytes`,
   `oomKilled`), all nullable. A target shows them as `memory {nodeOomKills, kernelOomKills,
   memoryMaxBytes, memoryTotalBytes, builderMemoryBytes, builderConcurrentBuilds,
+  memoryAvailableBytes, swapTotalBytes, swapFreeBytes, memoryPressureFullAvg300,
   nodeMemoryReserveBytes, reportedAt}` (`nodeMemoryReserveBytes` is this service's figure, the reserve
-  in effect — qits-2844), a lease as `oomKills`, `oomScope` (`LEASE` when it hit its own limit,
+  in effect — qits-2844). The qits-2844 four are the host's: the runner's container reads the
+  host's `/proc/meminfo` (MemAvailable, SwapTotal, SwapFree) and `/proc/pressure/memory` (`full
+  avg300`, 0–100), so a swapping host shows here; they are displayed only, placement never reads
+  them, and a report without them (an older runner) stores null like every other node fact. A
+  lease as `oomKills`, `oomScope` (`LEASE` when it hit its own limit,
   `NODE` otherwise, null without a kill — `Lease.oomScope`), `memoryPeakBytes`, `oomKilled`. A
   lease's counters and peak never move down and a missing value keeps the stored one, so an EXITED
   lease keeps its last sample; an old-shaped inventory changes none of them.

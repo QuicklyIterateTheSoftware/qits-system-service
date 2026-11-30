@@ -78,7 +78,10 @@ a null figure is skipped, both null is no memory check — localhost and the wor
 platform host: the platform's swarm services run there uncapped beside its leases, which the global
 reserve does not cover, so 16 − 2 = 14 GiB granted a 4g desk and a 4g agent and the host swapped
 (`NodeMemoryReserveTest`). `TargetAllocation.capacityOf` is the one sizing, for placement and the
-patch door's memory check alike; `M` the `spec.limits.memory` charges (`DockerSizes`) of its GRANTED, RUNNING and ENDING
+patch door's memory check alike — the host facts a runner reports beside MemTotal
+(`memory_available_bytes`, `swap_total_bytes`, `swap_free_bytes`, `memory_pressure_full_avg300`,
+qits-2844, V15: the host's `/proc/meminfo` and `/proc/pressure/memory` `full avg300`) are stored and
+shown in the target's `memory` only, and never enter it; `M` the `spec.limits.memory` charges (`DockerSizes`) of its GRANTED, RUNNING and ENDING
 leases, `c[u]` the charge of the newest lease of type `u` granted there (0 if none), `c` the
 candidate's (0 without a limit; `memorySwap` is never charged), and the reserved term dropped when the
 reservations are ignored as slots (`Σ r > T`). Reservations the memory cannot meet are honoured in
