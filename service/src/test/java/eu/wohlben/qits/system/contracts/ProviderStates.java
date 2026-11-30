@@ -239,6 +239,24 @@ public class ProviderStates {
   /** {@link #A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE}'s reserve, 9 GiB. */
   static final long OWN_MEMORY_RESERVE_BYTES = 9L * 1024 * 1024 * 1024;
 
+  /**
+   * Target {@code lab} described as {@link #A_DECLARED_TARGET} is, but reserving ci 1 and workspace
+   * 1, with 32 GiB of MemTotal, an 8 GiB builder and one CI lease granted there at 6g (qits-2940):
+   * its memory holds (32 − 2 − 8) / 6 = 3 leases, below the 6 its runner said, so its {@code
+   * slotsTotal} is 3 and {@code slots.source} {@code MEMORY}. Param {@code targetId}.
+   */
+  public static final String A_TARGET_SIZED_BY_ITS_MEMORY = "a target sized by its memory";
+
+  /**
+   * Target {@code lab} described as {@link #A_DECLARED_TARGET} is, with a slots setting of 5 an
+   * operator set (qits-2940) and no memory reported: its {@code slotsTotal} is 5 and {@code
+   * slots.source} {@code SETTING}. Param {@code targetId}.
+   */
+  public static final String A_TARGET_WITH_A_SLOTS_SETTING = "a target with a slots setting";
+
+  /** {@link #A_TARGET_SIZED_BY_ITS_MEMORY}'s lease, a CI lease that ran there at 6g. */
+  static final String SIZING_LEASE_ID = "00000000-0000-4000-8000-0000000000c1";
+
   /** The toolkit's register states, which every runner host shares (qits-ci recorded them first). */
   public static final String AN_UNREGISTERED_RUNNER = "an unregistered runner";
 
@@ -523,6 +541,8 @@ public class ProviderStates {
     states.put(A_DECLARED_TARGET, this::aDeclaredTarget);
     states.put(A_QUARANTINED_TARGET, this::aQuarantinedTarget);
     states.put(A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE, this::aTargetWithItsOwnMemoryReserve);
+    states.put(A_TARGET_SIZED_BY_ITS_MEMORY, this::aTargetSizedByItsMemory);
+    states.put(A_TARGET_WITH_A_SLOTS_SETTING, this::aTargetWithASlotsSetting);
     states.put(AN_UNREGISTERED_RUNNER, this::anUnregisteredRunner);
     states.put(A_REGISTERED_RUNNER, this::aRegisteredRunner);
     states.put(A_ROTATED_RUNNER, this::aRotatedRunner);
@@ -836,6 +856,44 @@ public class ProviderStates {
               target.nodeMemoryReserveBytes = OWN_MEMORY_RESERVE_BYTES;
             });
     return new Setup(Map.of("targetId", TARGET_ID));
+  }
+
+  /**
+   * {@link #aDeclaredTarget}'s row with ci 1 and workspace 1 reserved, its memory and a 6g CI lease
+   * that ran there, recalculated the way a memory report recalculates it (qits-2940).
+   */
+  private Setup aTargetSizedByItsMemory() {
+    aDeclaredTarget();
+    UUID id = UUID.fromString(TARGET_ID);
+    long gib = 1024L * 1024 * 1024;
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Target target = Target.findById(id);
+              target.reservedCi = 1;
+              target.reservedWorkspace = 1;
+              target.reservedDesk = 0;
+            });
+    TargetRows.memory(id, 32 * gib, 8 * gib);
+    UUID lease = UUID.fromString(SIZING_LEASE_ID);
+    TargetRows.lease(lease, SlotType.CI, "dev-qits-ci", "run-0", LeaseState.ENDED, id);
+    TargetRows.memoryLimit(lease, "6g");
+    targets().recalculateTotal(id);
+    return new Setup(Map.of("targetId", TARGET_ID));
+  }
+
+  /** {@link #aDeclaredTarget}'s row with a slots setting of 5 (qits-2940). */
+  private Setup aTargetWithASlotsSetting() {
+    aDeclaredTarget();
+    UUID id = UUID.fromString(TARGET_ID);
+    QuarkusTransaction.requiringNew()
+        .run(() -> Target.<Target>findById(id).slotsSetting = 5);
+    targets().recalculateTotal(id);
+    return new Setup(Map.of("targetId", TARGET_ID));
+  }
+
+  private static eu.wohlben.qits.system.targets.control.Targets targets() {
+    return Arc.container().instance(eu.wohlben.qits.system.targets.control.Targets.class).get();
   }
 
   private Setup anUnregisteredRunner() {

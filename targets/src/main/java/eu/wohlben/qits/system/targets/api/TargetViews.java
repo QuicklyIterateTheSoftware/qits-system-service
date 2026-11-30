@@ -138,12 +138,51 @@ public class TargetViews {
           String nodeMemoryReserveSource,
       @Schema(description = "When the runner last reported these") Instant reportedAt) {}
 
+  /**
+   * The three figures a target's slots total is chosen from (qits-2940), and which one it is. Always
+   * present; a figure nobody gave is null.
+   */
+  @Schema(name = "TargetSlots")
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record Slots(
+      @Schema(
+              description =
+                  "The operator's ceiling on the total (PATCH slots), 0..1024; null is none")
+          Integer setting,
+      @Schema(
+              description =
+                  "The most leases of one type the target's memory holds at the last"
+                      + " recalculation: its capacity less its node memory reserve (and its builder"
+                      + " for CI, or for every type once CI is reserved) over each type's last"
+                      + " charge there, else the estate's newest; null when it reported no memory"
+                      + " or no type has a price")
+          Integer byMemory,
+      @Schema(
+              description =
+                  "What the runner said in its last hello (QITS_SYSTEM_RUNNER_SLOTS); null before"
+                      + " one")
+          Integer reported,
+      @Schema(
+              description =
+                  "Which figure slotsTotal is: SETTING when the setting is at or below byMemory"
+                      + " (or byMemory is null), MEMORY when byMemory is below the setting (or there"
+                      + " is no setting), REPORTED when both are null",
+              enumeration = {"SETTING", "MEMORY", "REPORTED"})
+          String source) {}
+
   @Schema(name = "Target")
   public record TargetDto(
       UUID id,
       String name,
       String description,
-      @Schema(description = "What the runner said in its last hello") int slotsTotal,
+      @Schema(
+              description =
+                  "The effective slots total placement grants against (qits-2940): the smaller of"
+                      + " slots.setting and slots.byMemory where either is known, else"
+                      + " slots.reported, else 0")
+          int slotsTotal,
+      @Schema(description = "The figures slotsTotal is chosen from, and which one it is")
+          Slots slots,
       @Schema(
               description =
                   "Slots reserved per type. Not a limit: a type may use more while shared"
@@ -358,6 +397,11 @@ public class TargetViews {
         target.name,
         target.description,
         target.slotsTotal,
+        new Slots(
+            target.slotsSetting,
+            target.slotsByMemory,
+            target.slotsReported,
+            target.slotsSource().name()),
         SlotCounts.of(target.reservations()),
         SlotCounts.ofNullable(target.maximums()),
         SlotCounts.of(used == null ? Map.of() : used),

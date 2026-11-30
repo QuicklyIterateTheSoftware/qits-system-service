@@ -276,6 +276,16 @@ class ConsumerPactVerificationTest {
     return states.params(ProviderStates.A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE);
   }
 
+  @State(ProviderStates.A_TARGET_SIZED_BY_ITS_MEMORY)
+  Map<String, String> aTargetSizedByItsMemory() {
+    return states.params(ProviderStates.A_TARGET_SIZED_BY_ITS_MEMORY);
+  }
+
+  @State(ProviderStates.A_TARGET_WITH_A_SLOTS_SETTING)
+  Map<String, String> aTargetWithASlotsSetting() {
+    return states.params(ProviderStates.A_TARGET_WITH_A_SLOTS_SETTING);
+  }
+
   @State(ProviderStates.AN_UNREGISTERED_RUNNER)
   Map<String, String> anUnregisteredRunner() {
     return states.params(ProviderStates.AN_UNREGISTERED_RUNNER);

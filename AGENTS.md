@@ -119,6 +119,20 @@ charge of the type (`newestChargeInTransaction`), else 0. `detail` is the refusa
 reads it for its delivery desk's slots: a desk's capacity is `grantable` WORKSPACE leases, never a
 configured number. Change the rule and this follows; `TargetGrantableTest` is its table.
 
+**`slots_total` is the effective total, and only `Targets.recalculateInTransaction` writes it**
+(qits-2940). It is the smaller of `slots_setting` (the patch door's `slots`, an operator's ceiling)
+and `slots_by_memory` (`SlotAllocator.slotsByMemory`: the most leases of one type the capacity holds,
+less the builder for CI or once CI is reserved, each type priced by `TargetAllocation.
+pricesInTransaction` — its last charge there, else the estate's newest), where either is known,
+else `slots_reported`, the hello's `QITS_SYSTEM_RUNNER_SLOTS` (`Target.effectiveSlots`). Every
+reader — `SlotAllocator`, the ack, `WarmImages`, `TargetHealth`, the views, the install line — reads
+`slots_total` and never the three. A hello writes `slots_reported`; a memory report that moved a
+figure, a patch of slots, reservations, maximums or reserve, the boot (`StartupEvent`) and `POST
+/targets/{id}/slots/recalculate` recalculate; a moved total goes to `TargetPresence.slotsChanged`
+after the commit (a re-ack with the estate, then an allocation pass). A patch judges the total it
+results in; a memory report is never refused. `SlotsByMemoryTest` is its table: the workstation 3,
+ws-proof 5.
+
 **`login` and `slots` are reported, never a quarantine** (`TargetHealth.REPORT_ONLY`). They fail
 the recorded health and its detail; quarantine and reinstatement decide on every other check. A
 signed-out target keeps running CI — the allocator's sign-in gate holds only its WORKSPACE, DESK and

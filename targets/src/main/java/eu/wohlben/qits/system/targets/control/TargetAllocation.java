@@ -493,6 +493,45 @@ public class TargetAllocation {
   }
 
   /**
+   * The price of each type on {@code targetId} as {@link SlotAllocator#slotsByMemory} reads it
+   * (qits-2940): the target's own last charge of the type ({@link #lastChargesInTransaction(UUID)}),
+   * else the charge of the newest lease of it granted anywhere ({@link #newestChargeInTransaction}).
+   * A type with neither above 0 is left out: its price is unknown.
+   */
+  static Map<SlotType, Long> pricesInTransaction(UUID targetId) {
+    Map<SlotType, Long> own = lastChargesInTransaction(targetId);
+    Map<SlotType, Long> prices = new EnumMap<>(SlotType.class);
+    for (SlotType type : SlotType.values()) {
+      long price = own.getOrDefault(type, 0L);
+      if (price <= 0) {
+        price = newestChargeInTransaction(type);
+      }
+      if (price > 0) {
+        prices.put(type, price);
+      }
+    }
+    return prices;
+  }
+
+  /**
+   * {@link SlotAllocator#slotsByMemory} of {@code target} as its row and the leases stand, inside the
+   * caller's transaction: its capacity less its reserve ({@link #capacityOf}), its builder, its
+   * reservations and maximums, and {@link #pricesInTransaction}. Null when it cannot be derived.
+   */
+  static Integer slotsByMemoryInTransaction(Target target, long globalReserveBytes) {
+    Long capacity = capacityOf(target, globalReserveBytes);
+    if (capacity == null) {
+      return null;
+    }
+    return SlotAllocator.slotsByMemory(
+        capacity,
+        Memory.builderOf(target.builderMemoryBytes),
+        target.reservations(),
+        target.maximums(),
+        pricesInTransaction(target.id));
+  }
+
+  /**
    * The work volume's name on {@code targetId}: an adopted volume keeps its own name; a new one is
    * {@code qits-system-runner-work-<workKey>-<id8>}.
    */

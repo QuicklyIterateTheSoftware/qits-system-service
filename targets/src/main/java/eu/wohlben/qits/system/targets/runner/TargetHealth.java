@@ -227,6 +227,9 @@ public class TargetHealth {
     Map<String, Object> data = new LinkedHashMap<>();
     data.put("reservations", sum);
     data.put("total", row.slotsTotal);
+    // qits-2940: the total is the effective one; source says whether a setting, the memory or the
+    // runner's hello gave it.
+    data.put("source", row.slotsSource().name());
     checks.add(
         new CheckResult(
             SLOTS,
@@ -237,7 +240,9 @@ public class TargetHealth {
                     + sum
                     + ", above the "
                     + row.slotsTotal
-                    + " slot(s) the runner reports; they are ignored",
+                    + " slot(s) of target "
+                    + row.name
+                    + "'s total; they are ignored",
             data));
     checks.add(dialbackCheck(row, dialbackThreshold, dialbackCooloff, now));
     return checks;

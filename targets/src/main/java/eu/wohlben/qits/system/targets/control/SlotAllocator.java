@@ -788,6 +788,57 @@ public final class SlotAllocator {
         + joined(asked);
   }
 
+  /**
+   * <b>The most leases of one type a target's memory holds</b> (qits-2940): what its slots total
+   * becomes when the memory is the smaller figure. With {@code C} its capacity ({@link
+   * Memory#capacity}, its reserve already off), {@code B} its builder's cap ({@link
+   * Memory#builderOf}) and {@code c[t]} the price of type {@code t}, for every type the target may
+   * take — its maximum unset or above 0 — with a known price {@code c[t] > 0}:
+   *
+   * <pre>
+   *   fit[t] = ⌊max(0, C − [t = CI or r[CI] > 0] × B) / c[t]⌋
+   * </pre>
+   *
+   * and the answer is the largest {@code fit[t]}: the total bounds every type at once, so it is the
+   * one the memory lets furthest. Null when {@code C} is unknown or no type it may take has a price.
+   * The builder is charged as {@link #settingsRefusal} charges it: for CI, and for every type once CI
+   * is reserved, since the runner then keeps it up. The workstation (29.2 GiB, an 8 GiB builder, CI
+   * only at 6g) holds 3; ws-proof (40 GiB, the same builder, CI and WORKSPACE at 6g, ci 2 reserved)
+   * holds 5.
+   *
+   * @param prices the price of each type: the target's own last charge of it, else the estate's
+   *     newest ({@link TargetAllocation#pricesInTransaction}); a missing or non-positive one is
+   *     unknown
+   */
+  public static Integer slotsByMemory(
+      Long capacityBytes,
+      long builderBytes,
+      Map<SlotType, Integer> reservations,
+      Map<SlotType, Integer> maximums,
+      Map<SlotType, Long> prices) {
+    if (capacityBytes == null) {
+      return null;
+    }
+    boolean reservesCi = reservations != null && reservations.getOrDefault(SlotType.CI, 0) > 0;
+    long builder = Math.max(0L, builderBytes);
+    Integer most = null;
+    for (SlotType type : SlotType.values()) {
+      Integer maximum = maximums == null ? null : maximums.get(type);
+      Long price = prices == null ? null : prices.get(type);
+      if ((maximum != null && maximum <= 0) || price == null || price <= 0) {
+        continue;
+      }
+      boolean charged = type == SlotType.CI || reservesCi;
+      long available = Math.max(0L, capacityBytes - (charged ? builder : 0L));
+      long fit = available / price;
+      int fits = (int) Math.min(fit, Integer.MAX_VALUE);
+      if (most == null || fits > most) {
+        most = fits;
+      }
+    }
+    return most;
+  }
+
   private static final double GIB = 1024d * 1024 * 1024;
 
   /** {@code 29.2 GiB}: one decimal, a trailing {@code .0} dropped. */
