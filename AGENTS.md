@@ -56,11 +56,11 @@ its schedules in it; `service/` discovers them through the jar's jandex index. T
                TargetAddresses, TargetLoginCommand, TargetInstallScript, TargetCommissionReconcile,
                SocketBearerLifetime, TargetSignIns
     idp/       TargetRunnerCommissioner (kinds target-runner, target-runner-registration)
-    issues/    LoginIssues, LoginIssueDesk, HttpLoginIssueDesk, EgressClaudeLogin,
-               HttpEgressClaudeLogin, JsonDoor (qits-2904): the sign-in issues, below
     events/    TargetLeaseChanged, TargetLoginChanged, TargetConnectionChanged, TargetOomKilled
                (qits-eventstream),
                SoftwareReleaseListener (durable, consumes qits-ci's SoftwareRelease)
+    issues/    LoginIssues, LoginIssueDesk, HttpLoginIssueDesk, EgressClaudeLogin,
+               HttpEgressClaudeLogin, JsonDoor (qits-2904): the sign-in issues, below
 
 **The allocation rule is pure, and only `SlotAllocator` spells it.** `n_total < T and n_total + 1 +
 Σ_{u≠t} max(0, r[u] − n[u]) ≤ T and (m[t] unset or n[t] < m[t])`, reservations ignored when `Σ r >
