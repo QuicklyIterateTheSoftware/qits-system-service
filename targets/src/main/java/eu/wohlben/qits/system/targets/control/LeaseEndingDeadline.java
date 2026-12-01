@@ -14,7 +14,10 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
@@ -46,6 +49,15 @@ import org.jboss.logging.Logger;
  * (below), and only then is the lease ended. The health-check schedule reinstates the target once
  * its runner answers a check that passes; a wedged one never does. A lease ENDED on a disconnected
  * target was never nudged and quarantines nothing: a comeback past the grace is quarantined anyway.
+ *
+ * <p><b>Only the runner that was nudged can have ignored the nudge</b> (qits-2944). The nudge goes
+ * to the target's serving connection, whose number ({@link TargetPresence#servingConnection}) is
+ * remembered with it. A target that dropped since — asleep, or its socket closed as silent by the
+ * registry — and dialled again is a different connection: its runner was sent its estate on its
+ * {@code hello}, never the nudge, so past the grace it is nudged again, with a grace of its own,
+ * rather than quarantined. A nudge this process did not see (it restarted since) counts as another
+ * connection's. A target with no connection at the grace is settled as at the deadline: the lease
+ * is ENDED and nothing is quarantined, since a runner that cannot be reached cannot act on anything.
  *
  * <p><b>A GRANTED lease on a target that is gone goes back to QUEUED</b> (qits-1829). Nothing was
  * started for it, so nothing will ever report it, and its owner would wait for a start that never
@@ -96,6 +108,9 @@ public class LeaseEndingDeadline {
 
   @ConfigProperty(name = "qits.system.leases.absent-deadline")
   Duration absentDeadline;
+
+  /** Lease → the serving connection its nudge went to (qits-2944); kept for ENDING leases only. */
+  private final Map<UUID, Long> nudgedOn = new ConcurrentHashMap<>();
 
   /**
    * The quarantine reason of a target whose runner was nudged about {@code leaseId} and still did not
@@ -162,23 +177,25 @@ public class LeaseEndingDeadline {
       }
       return;
     }
+    nudgedOn.keySet().retainAll(ending.stream().map(Leases.Ending::id).toList());
     for (Leases.Ending lease : ending) {
       try {
+        OptionalLong serving =
+            lease.targetId() == null
+                ? OptionalLong.empty()
+                : presence.servingConnection(lease.targetId());
         if (lease.endingNudgedAt() == null) {
           if (now.isBefore(lease.endingSince().plus(deadline))) {
             continue;
           }
-          if (lease.targetId() != null && presence.connected(lease.targetId())) {
-            if (leases.nudged(lease.id(), now)) {
-              LOG.infof(
-                  "Lease %s has been ENDING since %s; its target's estate is sent again",
-                  lease.id(), lease.endingSince());
-              presence.estateChanged(lease.targetId());
-              nudged.add(lease.id());
-            }
+          if (serving.isPresent()) {
+            nudge(lease, serving.getAsLong(), now, nudged);
             continue;
           }
         } else if (now.isBefore(lease.endingNudgedAt().plus(grace))) {
+          continue;
+        } else if (serving.isPresent() && !nudgedOnServing(lease, serving)) {
+          nudge(lease, serving.getAsLong(), now, nudged);
           continue;
         }
         if (endPastDeadline(lease, now, swept)) {
@@ -190,10 +207,39 @@ public class LeaseEndingDeadline {
     }
   }
 
+  /**
+   * Sends the lease's target its estate once more and records the nudge, remembering the connection
+   * it went to; a lease nudged before on another connection is nudged again (qits-2944).
+   */
+  private void nudge(Leases.Ending lease, long connection, Instant now, List<UUID> nudged) {
+    if (!leases.nudged(lease.id(), lease.endingNudgedAt(), now)) {
+      return;
+    }
+    nudgedOn.put(lease.id(), connection);
+    if (lease.endingNudgedAt() == null) {
+      LOG.infof(
+          "Lease %s has been ENDING since %s; its target's estate is sent again",
+          lease.id(), lease.endingSince());
+    } else {
+      LOG.infof(
+          "Lease %s was nudged at %s on a connection its target has dropped since; its target's"
+              + " estate is sent again on the one it dialled",
+          lease.id(), lease.endingNudgedAt());
+    }
+    presence.estateChanged(lease.targetId());
+    nudged.add(lease.id());
+  }
+
+  /** Whether the lease's nudge went to the connection {@code serving} — the runner still there. */
+  private boolean nudgedOnServing(Leases.Ending lease, OptionalLong serving) {
+    Long on = nudgedOn.get(lease.id());
+    return on != null && serving.isPresent() && on == serving.getAsLong();
+  }
+
   private boolean endPastDeadline(Leases.Ending lease, Instant now, Swept swept) {
     if (lease.endingNudgedAt() != null
         && lease.targetId() != null
-        && presence.connected(lease.targetId())) {
+        && nudgedOnServing(lease, presence.servingConnection(lease.targetId()))) {
       Lease current = leases.find(lease.id());
       if (current == null || current.state != LeaseState.ENDING) {
         return false;

@@ -125,6 +125,16 @@ record SuiteTargetsConfig(String idpUrl, String clientId, String secret) impleme
   }
 
   @Override
+  public Duration silenceLimit() {
+    return Duration.ofMinutes(1);
+  }
+
+  @Override
+  public String silenceCheckInterval() {
+    return "15s";
+  }
+
+  @Override
   public String commissionReconcileInterval() {
     return "1h";
   }

@@ -90,9 +90,11 @@ public class TargetRunnerSocket {
   @RunOnVirtualThread
   public void onMessage(String message, WebSocketConnection connection) {
     TargetRegistry.Session session = connection.userData().get(SESSION);
-    if (session == null) {
+    if (session == null || !session.isOpen()) {
+      // A connection already dropped as silent (qits-2944) speaks for nothing: its runner dials again.
       return;
     }
+    registry.heard(session);
     RunnerMessage decoded;
     try {
       decoded = frames.decode(message);

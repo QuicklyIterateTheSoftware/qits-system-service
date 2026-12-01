@@ -12,6 +12,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -592,13 +593,26 @@ public class Leases {
 
   /** Records the nudge of a lease that is still ENDING and not yet nudged; true when it did. */
   public boolean nudged(UUID id, Instant now) {
+    return nudged(id, null, now);
+  }
+
+  /**
+   * Records the nudge of a lease that is still ENDING and was last nudged at {@code previous} (null:
+   * never) — a nudge again, when its target dialled since the last one (qits-2944); true when it
+   * did.
+   */
+  public boolean nudged(UUID id, Instant previous, Instant now) {
     return QuarkusTransaction.requiringNew()
         .call(
             () -> {
               Lease lease = Lease.findById(id, LockModeType.PESSIMISTIC_WRITE);
               if (lease == null
                   || lease.state != LeaseState.ENDING
-                  || lease.endingNudgedAt != null) {
+                  || (previous == null
+                      ? lease.endingNudgedAt != null
+                      : lease.endingNudgedAt == null
+                          || lease.endingNudgedAt.truncatedTo(ChronoUnit.MILLIS)
+                              .compareTo(previous.truncatedTo(ChronoUnit.MILLIS)) != 0)) {
                 return false;
               }
               lease.endingNudgedAt = now;

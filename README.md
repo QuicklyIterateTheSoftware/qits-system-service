@@ -339,7 +339,18 @@ outside their caps — not a regression.
   its estate: the target is quarantined first (`its runner did not act on its estate: lease <id>
   stayed ENDING past the deadline`), its GRANTED leases are queued again, and only then is the lease
   ENDED, so the pass that follows cannot grant the freed slot back to it (qits-1829). A health check
-  that passes reinstates it.
+  that passes reinstates it. Only the connection the nudge went to can have ignored it (qits-2944):
+  a target that dropped after the nudge and dialled again is nudged again, with a grace of its own,
+  rather than quarantined; one with no connection at the grace has the lease ENDED and nothing
+  quarantined, and the runner that comes back removes the container.
+- **A silent runner socket is dropped** (qits-2944): a connection that has sent no frame (a runner
+  heartbeats every 10 s) for `qits.system.targets.silence-limit` (PT1M) is taken out of the
+  registry — the target is disconnected, `TargetConnectionChanged{connected: false}` is announced,
+  and the reconnect grace and absent deadline run from then — and closed `1008 SILENT`; a live
+  runner dials again. A machine that goes to sleep sends no FIN, so its socket otherwise stayed open
+  here until TCP gave up (the workstation, 2026-11-30: about 16 minutes), long enough for an end of
+  its lease to go ENDING and for the ENDING deadline to quarantine it. Checked every
+  `silence-check-interval` (15s).
 - **A GRANTED lease on a target that is gone goes back to QUEUED** (qits-1829, same sweep): no open
   connection for `qits.system.targets.reconnect-grace` (counted from this process's start for a
   target it has not seen) and no work key — a work volume pins its lease to its target, so that one
@@ -474,7 +485,9 @@ The targets module's keys are `qits.system.targets.*`, defaulted in
 `targets/src/main/resources/META-INF/microprofile-config.properties`: `tenants.<app>`,
 `slot-images.{ci,workspace,desk,agent}`, `probe-image` (optional: the probe runs the newest WORKSPACE,
 else DESK, else AGENT, lease's image first), `registry-mirrors.{registry-hosts,mirror-hosts,
-upstreams}`, `runner-version-override`, `reconnect-grace=PT2M`, `commission-reconcile-interval=1h`,
+upstreams}`, `runner-version-override`, `reconnect-grace=PT2M`, `silence-limit=PT1M` and
+`silence-check-interval=15s` (qits-2944: a runner connection silent that long is dropped),
+`commission-reconcile-interval=1h`,
 `public-url` (wss base), `estate-interval=PT1M`, `node-memory-reserve=2g` (qits-2362: a target's lease capacity is min(memoryMaxBytes, memoryTotalBytes) less this, kept for the node's own processes; a target's own `nodeMemoryReserve` replaces it for that target, qits-2844; the shared buildkitd is charged separately, at its reported builderMemoryBytes, on a target that takes CI — qits-2503), `healthcheck.schedule`, `healthcheck.timeout=PT5M`,
 `dialback.threshold=3` and `dialback.cooloff=PT30M` (qits-1809: that many RUNNING CI leases in a row
 ended `never-dialled-back` — or CI leases that ran and EXITED before that end, qits-2382 — quarantine
