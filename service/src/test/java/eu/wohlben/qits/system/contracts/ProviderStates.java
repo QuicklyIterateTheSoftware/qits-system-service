@@ -27,7 +27,6 @@ import eu.wohlben.qits.systemrunner.protocol.DockerStatus;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
 import eu.wohlben.qits.systemrunner.protocol.SignIn;
 import eu.wohlben.qits.systemrunner.protocol.SignInState;
-import eu.wohlben.qits.systemrunner.protocol.SystemRunnerBinary;
 import io.quarkus.arc.Arc;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import java.io.IOException;
@@ -788,7 +787,7 @@ public class ProviderStates {
   private Setup noTarget() {
     fresh();
     bearers.grant(CI_BEARER, "dev-qits-ci", "qits:system");
-    return new Setup(Map.of("authorization", CI_BEARER), Set.of(SystemRunnerBinary.VERSION));
+    return new Setup(Map.of("authorization", CI_BEARER));
   }
 
   private Setup aDeclaredTarget() {
@@ -1082,8 +1081,8 @@ public class ProviderStates {
    * as {@link #aDeclaredTarget}'s. The leases go in after the estate arrived: nothing on the
    * connection moves a RUNNING lease (an allocation pass grants QUEUED ones only, and the fake
    * runner sends no {@code inventory} unless told to), so both are still RUNNING when the list is
-   * read. The pinned runner version the hello wrote is a unique token, frozen like {@link
-   * #noTarget}'s, so a pin bump does not move the recording.
+   * read. The pinned runner version the hello wrote is frozen by the recorder, as in every state
+   * (GoldenMasterRecordingTest.PINNED_RUNNER), so a pin bump does not move the recording.
    */
   private Setup aConnectedTargetWithLeases() {
     if (base == null) {
@@ -1134,7 +1133,7 @@ public class ProviderStates {
         WORKSPACES.workKey(),
         WORKSPACES.image(),
         "1000");
-    return new Setup(Map.of("targetId", TARGET_ID), Set.of(SystemRunnerBinary.VERSION));
+    return new Setup(Map.of("targetId", TARGET_ID));
   }
 
   /** A RUNNING lease on target {@code lab}, filled as {@link #tenantLease} fills one, with its work volume. */

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import eu.wohlben.qits.system.targets.ContractBearers;
+import eu.wohlben.qits.systemrunner.protocol.SystemRunnerBinary;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -44,9 +45,9 @@ import org.junit.jupiter.api.Test;
  *
  * <p><b>The swarm reads are not frozen</b>: the fake docker prints the same captures every run. <b>The
  * targets doors are</b> (qits-1481): ids and instants by shape ({@link Freezer}), seeded with the
- * states' fixed ids so a path's {@code {targetId}} is the body's; the pinned runner version where it
- * appears. A door that takes a body records it as the index's {@code body}, a door whose answer
- * depends on the caller's bearer records {@code Authorization: {authorization}} as its {@code
+ * states' fixed ids so a path's {@code {targetId}} is the body's; the pinned runner version
+ * wherever it appears, in every state ({@link #PINNED_RUNNER}). A door that takes a body records it
+ * as the index's {@code body}, a door whose answer depends on the caller's bearer records {@code Authorization: {authorization}} as its {@code
  * headers}, and its path keeps its {@code {param}}s — the shape qits-ci set, and the one
  * qits-runner-toolkit's register rows read. An answer with no body (a 204) is recorded as JSON
  * {@code null}, a text answer ({@code install.sh}) as one JSON string.
@@ -92,6 +93,17 @@ class GoldenMasterRecordingTest {
   private static final String OPERATOR = "an-operator";
 
   private static final Map<String, String> BEARER = Map.of("Authorization", "{authorization}");
+
+  /**
+   * The pinned runner version — the protocol jar's, which the fake runner's {@code hello} says and
+   * an install line names — is frozen as a unique token in every targets state, never opted into
+   * per state (qits-2977). qits-maintenance moves the pin in a routine bump; a state that recorded
+   * it literally (qits-2844's {@code patchTarget} on {@code a connected target}) went stale with
+   * every bump and failed the release request's gate on a line no response change moved. Frozen,
+   * it reads {@code frozen-token-N} and its path is in the index's {@code frozen.strings}, so a
+   * consumer type-matches it. A token the answer never shows takes no number ({@link Freezer}).
+   */
+  static final Set<String> PINNED_RUNNER = Set.of(SystemRunnerBinary.VERSION);
 
   private static final String TARGET = API + "/targets/{targetId}";
   private static final String RUNNER = API + "/targets/{runnerId}";
@@ -949,7 +961,10 @@ class GoldenMasterRecordingTest {
       return new Recorded(body, params, new Freezer());
     }
     Freezer freezer =
-        new Freezer().seed(ProviderStates.fixedIds()).uniqueTokens(setup.uniqueTokens());
+        new Freezer()
+            .seed(ProviderStates.fixedIds())
+            .uniqueTokens(PINNED_RUNNER)
+            .uniqueTokens(setup.uniqueTokens());
     Map<String, String> frozenParams = new LinkedHashMap<>();
     params.forEach((k, v) -> frozenParams.put(k, freezer.freezeParam(v)));
     return new Recorded(freezer.freeze(body), frozenParams, freezer);

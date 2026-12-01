@@ -29,7 +29,9 @@
               "$.lastSeenAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerVersion"
+            ],
             "listFilteredTo": null
           }
         },
