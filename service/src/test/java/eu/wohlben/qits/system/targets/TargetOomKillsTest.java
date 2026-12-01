@@ -160,6 +160,10 @@ class TargetOomKillsTest {
       assertEquals("RUNNING", killed.state(), "the state held; the kill alone is announced");
       assertEquals(Long.valueOf(1), killed.oomKills());
       assertEquals("NODE", killed.oomScope());
+      // The target by its name, the readable twin of targetId (qits-2956).
+      assertEquals("lab", killed.targetName());
+      assertTrue(
+          eu.wohlben.qits.eventstream.control.CanonicalJson.payload(killed).contains("\"targetName\":\"lab\""));
 
       Lease stored = TargetRows.reload(id);
       assertEquals(Long.valueOf(1024 * MIB), stored.memoryPeakBytes, "the peak never lowers");

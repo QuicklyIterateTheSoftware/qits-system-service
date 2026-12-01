@@ -59,6 +59,7 @@ class LeaseProjectEventTest {
 
     TargetLeaseChanged event = queued(id);
     assertEquals("qits", event.projectId());
+    assertNull(event.targetName(), "a queued lease has no target yet, so no name (qits-2956)");
     String payload = CanonicalJson.payload(event).toLowerCase();
     assertTrue(payload.contains("\"projectid\":\"qits\""), payload);
     assertFalse(payload.contains(PROJECT), "the project is named by its slug, never its id");

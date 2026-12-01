@@ -23,6 +23,12 @@ import java.util.UUID;
  * from the payload, for a lease no project owns (a CI slot) or whose project's slug could not be
  * read. It is the key and value the events store filters a project's events by ({@code
  * attr=projectid=<slug>}).
+ *
+ * <p>{@code targetName} is the target's name, the readable twin of {@code targetId} (epic qits-2909,
+ * qits-2956): screens and filters name the target by it, and {@code targetId} stays the machine id
+ * no screen shows. Null, and absent from the payload, while the lease is QUEUED (no target yet) or
+ * when the target is gone. {@code targetName}, not {@code name}: {@link QitsEvent#name()} is the
+ * event's own label.
  */
 public record TargetLeaseChanged(
     UUID eventId,
@@ -37,7 +43,8 @@ public record TargetLeaseChanged(
     Long oomKills,
     String oomScope,
     Instant occurredAt,
-    String projectId)
+    String projectId,
+    String targetName)
     implements QitsEvent {
 
   public TargetLeaseChanged {
@@ -101,6 +108,7 @@ public record TargetLeaseChanged(
         oomKills,
         oomScope,
         occurredAt,
+        null,
         null);
   }
 
@@ -123,6 +131,29 @@ public record TargetLeaseChanged(
         oomKills,
         oomScope,
         occurredAt,
-        projectId);
+        projectId,
+        targetName);
+  }
+
+  /**
+   * This event with the target's name (qits-2956), the readable twin of {@code targetId}. Null
+   * leaves it out of the payload.
+   */
+  public TargetLeaseChanged withTargetName(String targetName) {
+    return new TargetLeaseChanged(
+        eventId,
+        leaseId,
+        ownerApp,
+        ownerRef,
+        slotType,
+        targetId,
+        state,
+        exitCode,
+        detail,
+        oomKills,
+        oomScope,
+        occurredAt,
+        projectId,
+        targetName);
   }
 }

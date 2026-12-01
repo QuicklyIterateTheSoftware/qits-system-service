@@ -68,21 +68,41 @@ public class TargetEvents {
     UUID project = ProjectSlugs.projectOf(lease);
     announce(
         new TargetLeaseChanged(
-            lease.id.toString(),
-            lease.ownerApp,
-            lease.ownerRef,
-            lease.slotType.name(),
-            lease.targetId == null ? null : lease.targetId.toString(),
-            lease.state.name(),
-            lease.exitCode,
-            lease.detail,
-            lease.oomKills,
-            lease.oomScope(),
-            Instant.now()),
+                lease.id.toString(),
+                lease.ownerApp,
+                lease.ownerRef,
+                lease.slotType.name(),
+                lease.targetId == null ? null : lease.targetId.toString(),
+                lease.state.name(),
+                lease.exitCode,
+                lease.detail,
+                lease.oomKills,
+                lease.oomScope(),
+                Instant.now())
+            .withTargetName(targetNameOf(lease.targetId)),
         project == null
             ? UnaryOperator.identity()
             : event ->
                 ((TargetLeaseChanged) event).withProjectId(projectSlugs.slugOf(project)));
+  }
+
+  /**
+   * The name of the target a lease runs on, the readable twin of its {@code targetId} (qits-2956):
+   * read here, on the caller's thread, where the lease's own row was just read. Null while the lease
+   * has no target, when the target is gone, or when it cannot be read, so the event is never held
+   * back for want of a name.
+   */
+  private static String targetNameOf(UUID targetId) {
+    if (targetId == null) {
+      return null;
+    }
+    try {
+      Target target = Target.findById(targetId);
+      return target == null ? null : target.name;
+    } catch (RuntimeException unreadable) {
+      LOG.debugf("no target name for %s: %s", targetId, unreadable.toString());
+      return null;
+    }
   }
 
   /** {@link TargetOomKilled}: the target's node counter rose by {@code delta} (qits-1818). */
