@@ -12,6 +12,7 @@ import eu.wohlben.qits.system.targets.events.TargetLoginChanged;
 import eu.wohlben.qits.system.targets.events.TargetOomKilled;
 import eu.wohlben.qits.system.targets.projects.ProjectSlugs;
 import io.quarkus.arc.Arc;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.arc.ManagedContext;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -88,7 +89,7 @@ public class TargetEvents {
 
   /**
    * The name of the target a lease runs on, the readable twin of its {@code targetId} (qits-2956):
-   * read here, on the caller's thread, where the lease's own row was just read. Null while the lease
+   * read here, on the caller's thread, inside its transaction or a short one. Null while the lease
    * has no target, when the target is gone, or when it cannot be read, so the event is never held
    * back for want of a name.
    */
@@ -97,8 +98,14 @@ public class TargetEvents {
       return null;
     }
     try {
-      Target target = Target.findById(targetId);
-      return target == null ? null : target.name;
+      // Joined to the caller's transaction where there is one, else a short one of its own: the
+      // allocation pass publishes its GRANTED changes after its transaction ended (qits-2956).
+      return QuarkusTransaction.joiningExisting()
+          .call(
+              () -> {
+                Target target = Target.findById(targetId);
+                return target == null ? null : target.name;
+              });
     } catch (RuntimeException unreadable) {
       LOG.debugf("no target name for %s: %s", targetId, unreadable.toString());
       return null;

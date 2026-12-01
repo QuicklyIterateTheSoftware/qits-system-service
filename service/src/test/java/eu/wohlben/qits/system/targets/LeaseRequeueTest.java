@@ -159,6 +159,17 @@ class LeaseRequeueTest {
       assertEquals(LeaseState.GRANTED, granted.state);
       assertEquals(target, granted.targetId);
       grantedAt = granted.grantedAt;
+      // The allocation pass publishes after its transaction ended; the grant still names its
+      // target (qits-2956).
+      assertEquals(
+          "lab",
+          bus.await(
+                  TargetLeaseChanged.class,
+                  e -> e.leaseId().equals(id.toString()) && "GRANTED".equals(e.state()),
+                  1,
+                  Duration.ZERO)
+              .get(0)
+              .targetName());
     }
     // The server has seen the close once the target is absent as of a clock past the grace.
     await(
