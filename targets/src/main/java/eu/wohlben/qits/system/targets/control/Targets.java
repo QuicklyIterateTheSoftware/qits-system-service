@@ -7,7 +7,9 @@ import eu.wohlben.qits.system.targets.entity.SlotType;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.system.targets.entity.WorkVolume;
 import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
@@ -19,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jboss.logging.Logger;
 
 /**
  * The target rows: every read and write of {@code target}, each its own {@code requiringNew}
@@ -27,11 +30,24 @@ import java.util.regex.Pattern;
  *
  * <p><b>A new target starts quarantined</b> ({@link #AWAITING_FIRST_HEALTH_CHECK}): holding a token
  * proves nothing about running a slot. A passing health check or a greenlight reinstates it.
+ *
+ * <p><b>The slots total is recalculated, never written</b> (qits-2940). {@code slots_total} is the
+ * effective total ({@link Target#effectiveSlots}) of the operator's setting, the memory's figure
+ * ({@link SlotAllocator#slotsByMemory}) and the runner's hello, and only {@link
+ * #recalculateInTransaction} writes it: a hello ({@link #recordHello}), a memory report that moved a
+ * figure ({@link #recordMemory}), a patch of the slots, reservations, maximums or reserve ({@link
+ * #patch}), the door ({@link #recalculateTotal}) and every boot ({@link #recalculateAll}, the global
+ * reserve changes only on a deploy). A change reaches the runner and the allocator through {@link
+ * TargetPresence#slotsChanged}, after the commit.
  */
 @ApplicationScoped
 public class Targets {
 
+  private static final Logger LOG = Logger.getLogger(Targets.class);
+
   @Inject TargetsConfig config;
+
+  @Inject TargetPresence presence;
 
   /** A target's name: a lower-case letter, then up to 63 lower-case letters, digits and hyphens. */
   public static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
@@ -67,6 +83,15 @@ public class Targets {
    */
   public record NodeMemoryReserve(Long bytes) {
     public static final NodeMemoryReserve GLOBAL = new NodeMemoryReserve(null);
+  }
+
+  /**
+   * A patch's slots setting (qits-2940): {@code slots} sets the operator's ceiling on the total, a
+   * null {@code slots} clears it, so the memory's figure (or the runner's) is the total again. A
+   * patch that does not name the slots passes no {@code SlotsSetting} at all.
+   */
+  public record SlotsSetting(Integer slots) {
+    public static final SlotsSetting NONE = new SlotsSetting(null);
   }
 
   /** What a quarantine did: began it, or only changed the reason of one already standing. */
@@ -257,8 +282,8 @@ public class Targets {
 
   /**
    * A new description, reservations and maximums, each merged over the current values. 409 {@link
-   * TargetRefusal#RESERVATIONS_EXCEED_TOTAL} when the reservations' sum is above a reported total
-   * ({@code slotsTotal > 0}); before the first {@code hello} any sum goes. 409 {@link
+   * TargetRefusal#RESERVATIONS_EXCEED_TOTAL} when the reservations' sum is above the effective total
+   * the patch results in ({@code slotsTotal > 0}, qits-2940); before any total any sum goes. 409 {@link
    * TargetRefusal#MAXIMUM_BELOW_RESERVATION} when a resulting maximum is below its type's resulting
    * reservation. A maximum above the total is kept: it is harmless. 400 {@link
    * TargetRefusal#SLOTS_EXCEED_MEMORY} when the target has reported its memory and the resulting
@@ -281,15 +306,38 @@ public class Targets {
       Reservations reservations,
       Maximums maximums,
       NodeMemoryReserve reserve) {
+    return patch(id, description, reservations, maximums, reserve, null);
+  }
+
+  /**
+   * {@link #patch(UUID, String, Reservations, Maximums, NodeMemoryReserve)} and the operator's slots
+   * setting (qits-2940): null leaves it, {@link SlotsSetting#NONE} clears it. Every change but the
+   * description recalculates the effective total ({@link #recalculateInTransaction}) before anything
+   * is judged, so {@link TargetRefusal#RESERVATIONS_EXCEED_TOTAL} and {@link
+   * TargetRefusal#SLOTS_EXCEED_MEMORY} judge the total the patch results in, for every patch that
+   * carries slots — reservations, maximums or the setting: a setting below the reservations is
+   * refused like reservations above it. A reserve alone is never refused. A moved total is
+   * announced ({@link TargetPresence#slotsChanged}) after the commit.
+   */
+  public Target patch(
+      UUID id,
+      String description,
+      Reservations reservations,
+      Maximums maximums,
+      NodeMemoryReserve reserve,
+      SlotsSetting setting) {
     requireDescription(description);
     requireNodeMemoryReserve(reserve);
     requireReservations(reservations);
     requireMaximums(maximums);
+    requireSlotsSetting(setting);
+    long globalReserve = TargetAllocation.nodeMemoryReserve(config);
+    boolean[] moved = {false};
     Target patched =
         QuarkusTransaction.requiringNew()
             .call(
                 () -> {
-                  Target target = Target.findById(id);
+                  Target target = Target.findById(id, LockModeType.PESSIMISTIC_WRITE);
                   if (target == null) {
                     return null;
                   }
@@ -297,25 +345,16 @@ public class Targets {
                     target.description = blankToNull(description);
                   }
                   if (reservations != null) {
-                    int ci = reservations.ci() == null ? target.reservedCi : reservations.ci();
-                    int ws = reservations.workspace() == null ? target.reservedWorkspace : reservations.workspace();
-                    int desk = reservations.desk() == null ? target.reservedDesk : reservations.desk();
-                    int agent = reservations.agent() == null ? target.reservedAgent : reservations.agent();
-                    if (target.slotsTotal > 0 && ci + ws + desk + agent > target.slotsTotal) {
-                      throw TargetRefusal.conflict(
-                          TargetRefusal.RESERVATIONS_EXCEED_TOTAL,
-                          "The reservations sum to "
-                              + (ci + ws + desk + agent)
-                              + ", above the "
-                              + target.slotsTotal
-                              + " slot(s) target "
-                              + target.name
-                              + " reports");
-                    }
-                    target.reservedCi = ci;
-                    target.reservedWorkspace = ws;
-                    target.reservedDesk = desk;
-                    target.reservedAgent = agent;
+                    target.reservedCi =
+                        reservations.ci() == null ? target.reservedCi : reservations.ci();
+                    target.reservedWorkspace =
+                        reservations.workspace() == null
+                            ? target.reservedWorkspace
+                            : reservations.workspace();
+                    target.reservedDesk =
+                        reservations.desk() == null ? target.reservedDesk : reservations.desk();
+                    target.reservedAgent =
+                        reservations.agent() == null ? target.reservedAgent : reservations.agent();
                   }
                   if (maximums != null) {
                     Map<SlotType, Integer> changes = maximums.changes();
@@ -335,16 +374,112 @@ public class Targets {
                   if (reserve != null) {
                     target.nodeMemoryReserveBytes = reserve.bytes();
                   }
-                  if (reservations != null || maximums != null) {
+                  if (setting != null) {
+                    target.slotsSetting = setting.slots();
+                  }
+                  if (reservations != null || maximums != null || reserve != null || setting != null) {
+                    moved[0] = recalculateInTransaction(target, globalReserve);
+                  }
+                  if (reservations != null || maximums != null || setting != null) {
+                    requireReservationsWithinTotal(target);
                     requireMaximumsCoverReservations(target);
-                    requireMemoryHoldsSlots(target, TargetAllocation.nodeMemoryReserve(config));
+                    requireMemoryHoldsSlots(target, globalReserve);
                   }
                   return target;
                 });
     if (patched == null) {
       throw TargetRefusal.notFound("No target " + id);
     }
+    if (moved[0]) {
+      presence.slotsChanged(id);
+    }
     return patched;
+  }
+
+  // --- the slots total --------------------------------------------------------------------------
+
+  /**
+   * Recalculates the target's effective total now (qits-2940, {@code POST
+   * /targets/{id}/slots/recalculate}): the memory's figure from its row and the leases' prices as
+   * they stand, then {@link Target#effectiveSlots}. Locks the row, as a memory report does. A moved
+   * total is announced ({@link TargetPresence#slotsChanged}). 404 when there is no such target.
+   */
+  public Target recalculateTotal(UUID id) {
+    Target target = recalculate(id);
+    if (target == null) {
+      throw TargetRefusal.notFound("No target " + id);
+    }
+    return target;
+  }
+
+  /**
+   * Every target's total, recalculated at boot: {@code qits.system.targets.node-memory-reserve}
+   * changes only on a deploy, and every target sized by it moves with it. Never throws; a target that
+   * could not be recalculated keeps its total until its next memory report.
+   */
+  void onStart(@Observes StartupEvent event) {
+    recalculateAll();
+  }
+
+  /** {@link #recalculateTotal} of every target, each in its own transaction. Never throws. */
+  public void recalculateAll() {
+    List<UUID> ids;
+    try {
+      ids =
+          QuarkusTransaction.requiringNew()
+              .call(() -> Target.<Target>listAll().stream().map(t -> t.id).toList());
+    } catch (RuntimeException e) {
+      LOG.warnf("The targets' slots totals were not recalculated: %s", e.toString());
+      return;
+    }
+    for (UUID id : ids) {
+      try {
+        recalculate(id);
+      } catch (RuntimeException e) {
+        LOG.warnf("Target %s's slots total was not recalculated: %s", id, e.toString());
+      }
+    }
+  }
+
+  /** {@link #recalculateTotal} answering null for a target that is gone. */
+  private Target recalculate(UUID id) {
+    if (id == null) {
+      return null;
+    }
+    long globalReserve = TargetAllocation.nodeMemoryReserve(config);
+    boolean[] moved = {false};
+    Target target =
+        QuarkusTransaction.requiringNew()
+            .call(
+                () -> {
+                  Target row = Target.findById(id, LockModeType.PESSIMISTIC_WRITE);
+                  if (row != null) {
+                    moved[0] = recalculateInTransaction(row, globalReserve);
+                  }
+                  return row;
+                });
+    if (moved[0]) {
+      LOG.infof(
+          "Target %s's slots total is now %d (%s)",
+          target.name, target.slotsTotal, target.slotsSource());
+      presence.slotsChanged(id);
+    }
+    return target;
+  }
+
+  /**
+   * Writes {@code target}'s memory figure ({@link TargetAllocation#slotsByMemoryInTransaction}) and
+   * its effective total ({@link Target#effectiveSlots}) inside the caller's transaction; answers
+   * whether the effective total moved. Never refuses: a total the memory drops below the
+   * reservations is reported by the {@code slots} health check, and the allocator ignores
+   * reservations that do not fit.
+   */
+  static boolean recalculateInTransaction(Target target, long globalReserveBytes) {
+    int before = target.slotsTotal;
+    target.slotsByMemory = TargetAllocation.slotsByMemoryInTransaction(target, globalReserveBytes);
+    target.slotsTotal =
+        Target.effectiveSlots(target.slotsSetting, target.slotsByMemory, target.slotsReported);
+    return target.slotsTotal != before;
   }
 
   /**
@@ -487,18 +622,25 @@ public class Targets {
 
   // --- the runner's reports ---------------------------------------------------------------------
 
-  /** What a {@code hello} said: the total, the version and the capabilities. Null when gone. */
+  /**
+   * What a {@code hello} said: the reported total, the version and the capabilities. The reported
+   * total is one of three figures (qits-2940): the effective total is recalculated from it, and is
+   * the runner's figure only while neither a setting nor the memory gives one. Announces nothing —
+   * the hello's own ack carries the total. Null when gone.
+   */
   public Target recordHello(
       UUID id, int slots, String runnerVersion, String capabilities, String credentialVolume) {
+    long globalReserve = TargetAllocation.nodeMemoryReserve(config);
     return QuarkusTransaction.requiringNew()
         .call(
             () -> {
-              Target target = Target.findById(id);
+              Target target = Target.findById(id, LockModeType.PESSIMISTIC_WRITE);
               if (target == null) {
                 return null;
               }
               Instant now = Instant.now();
-              target.slotsTotal = Math.max(0, slots);
+              target.slotsReported = Math.max(0, slots);
+              recalculateInTransaction(target, globalReserve);
               target.runnerVersion = runnerVersion;
               if (capabilities != null) {
                 target.capabilities = capabilities;
@@ -564,7 +706,9 @@ public class Targets {
    * compared is {@code nodeOomKills}, or {@code kernelOomKills} when the report has no node counter;
    * it rose when the stored value of that same counter was known and the new one is higher. A first
    * value only sets the baseline, a lower one (the host rebooted) replaces it; neither is a kill.
-   * Null when the target is gone.
+   * A report that moved {@code memoryMaxBytes}, {@code memoryTotalBytes} or {@code
+   * builderMemoryBytes} recalculates the slots total (qits-2940, {@link #recalculateInTransaction}),
+   * and a moved total is announced after the commit. Null when the target is gone.
    */
   public MemoryRecorded recordMemory(
       UUID id,
@@ -621,41 +765,60 @@ public class Targets {
       Long swapTotalBytes,
       Long swapFreeBytes,
       Double memoryPressureFullAvg300) {
-    return QuarkusTransaction.requiringNew()
-        .call(
-            () -> {
-              Target target = Target.findById(id, LockModeType.PESSIMISTIC_WRITE);
-              if (target == null) {
-                return null;
-              }
-              Long before = nodeOomKills != null ? target.nodeOomKills : target.kernelOomKills;
-              Long after = nodeOomKills != null ? nodeOomKills : kernelOomKills;
-              target.nodeOomKills = nodeOomKills;
-              target.kernelOomKills = kernelOomKills;
-              target.memoryMaxBytes = memoryMaxBytes;
-              target.memoryTotalBytes = memoryTotalBytes;
-              target.builderMemoryBytes = builderMemoryBytes;
-              target.builderConcurrentBuilds = builderConcurrentBuilds;
-              target.memoryAvailableBytes = memoryAvailableBytes;
-              target.swapTotalBytes = swapTotalBytes;
-              target.swapFreeBytes = swapFreeBytes;
-              target.memoryPressureFullAvg300 = memoryPressureFullAvg300;
-              target.memoryReportedAt = Instant.now();
-              if (before == null || after == null || after <= before) {
-                return new MemoryRecorded(target, 0, List.of());
-              }
-              List<UUID> projects =
-                  Lease.<Lease>find(
-                          "targetId = ?1 and state in ?2 and projectId is not null",
-                          id,
-                          LeaseState.OCCUPYING)
-                      .stream()
-                      .map(lease -> lease.projectId)
-                      .distinct()
-                      .sorted()
-                      .toList();
-              return new MemoryRecorded(target, after - before, projects);
-            });
+    long globalReserve = TargetAllocation.nodeMemoryReserve(config);
+    boolean[] moved = {false};
+    MemoryRecorded recorded =
+        QuarkusTransaction.requiringNew()
+            .call(
+                () -> {
+                  Target target = Target.findById(id, LockModeType.PESSIMISTIC_WRITE);
+                  if (target == null) {
+                    return null;
+                  }
+                  Long before = nodeOomKills != null ? target.nodeOomKills : target.kernelOomKills;
+                  Long after = nodeOomKills != null ? nodeOomKills : kernelOomKills;
+                  boolean sized =
+                      !Objects.equals(target.memoryMaxBytes, memoryMaxBytes)
+                          || !Objects.equals(target.memoryTotalBytes, memoryTotalBytes)
+                          || !Objects.equals(target.builderMemoryBytes, builderMemoryBytes);
+                  target.nodeOomKills = nodeOomKills;
+                  target.kernelOomKills = kernelOomKills;
+                  target.memoryMaxBytes = memoryMaxBytes;
+                  target.memoryTotalBytes = memoryTotalBytes;
+                  target.builderMemoryBytes = builderMemoryBytes;
+                  target.builderConcurrentBuilds = builderConcurrentBuilds;
+                  target.memoryAvailableBytes = memoryAvailableBytes;
+                  target.swapTotalBytes = swapTotalBytes;
+                  target.swapFreeBytes = swapFreeBytes;
+                  target.memoryPressureFullAvg300 = memoryPressureFullAvg300;
+                  target.memoryReportedAt = Instant.now();
+                  if (sized) {
+                    moved[0] = recalculateInTransaction(target, globalReserve);
+                  }
+                  if (before == null || after == null || after <= before) {
+                    return new MemoryRecorded(target, 0, List.of());
+                  }
+                  List<UUID> projects =
+                      Lease.<Lease>find(
+                              "targetId = ?1 and state in ?2 and projectId is not null",
+                              id,
+                              LeaseState.OCCUPYING)
+                          .stream()
+                          .map(lease -> lease.projectId)
+                          .distinct()
+                          .sorted()
+                          .toList();
+                  return new MemoryRecorded(target, after - before, projects);
+                });
+    if (moved[0]) {
+      LOG.infof(
+          "Target %s's memory moved its slots total to %d (%s)",
+          recorded.target().name,
+          recorded.target().slotsTotal,
+          recorded.target().slotsSource());
+      presence.slotsChanged(id);
+    }
+    return recorded;
   }
 
   /** Quarantines a target that is not; null when it already was or is gone. */
@@ -811,6 +974,35 @@ public class Targets {
                 + " on target "
                 + target.name);
       }
+    }
+  }
+
+  /** 400 unless a slots setting to set is within 0..{@value #SLOTS_MAX}. */
+  static void requireSlotsSetting(SlotsSetting setting) {
+    Integer slots = setting == null ? null : setting.slots();
+    if (slots != null && (slots < 0 || slots > SLOTS_MAX)) {
+      throw TargetRefusal.badRequest(
+          "A slots setting is between 0 and " + SLOTS_MAX + ", or null for none, not " + slots);
+    }
+  }
+
+  /**
+   * 409 {@link TargetRefusal#RESERVATIONS_EXCEED_TOTAL} when the reservations' sum is above the
+   * target's effective total ({@code slotsTotal > 0}); before the first {@code hello}, with no
+   * setting and no memory, any sum goes.
+   */
+  static void requireReservationsWithinTotal(Target target) {
+    int sum = target.reservationsSum();
+    if (target.slotsTotal > 0 && sum > target.slotsTotal) {
+      throw TargetRefusal.conflict(
+          TargetRefusal.RESERVATIONS_EXCEED_TOTAL,
+          "The reservations sum to "
+              + sum
+              + ", above the "
+              + target.slotsTotal
+              + " slot(s) of target "
+              + target.name
+              + "'s total");
     }
   }
 

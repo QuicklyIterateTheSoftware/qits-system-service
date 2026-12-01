@@ -21,6 +21,7 @@ import eu.wohlben.qits.system.targets.control.Targets;
 import eu.wohlben.qits.system.targets.control.TargetsConfig;
 import eu.wohlben.qits.system.targets.control.WorkVolumes;
 import eu.wohlben.qits.system.targets.entity.LoginValue;
+import eu.wohlben.qits.system.targets.issues.LoginIssues;
 import eu.wohlben.qits.system.targets.entity.SlotType;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
@@ -159,6 +160,8 @@ public class TargetRegistry implements TargetPresence {
 
   @Inject TargetDocker docker;
 
+  @Inject LoginIssues loginIssues;
+
   @Inject ObjectMapper objectMapper;
 
   private final ConcurrentHashMap<UUID, List<Session>> sessions = new ConcurrentHashMap<>();
@@ -293,7 +296,8 @@ public class TargetRegistry implements TargetPresence {
 
   /**
    * The runner said who it is: version against the pin, then the capability, then what it said is
-   * recorded (its slots are the target's total), the same-version rule settled, and it is answered.
+   * recorded (its slots are the target's reported total, one figure of the effective one,
+   * qits-2940), the same-version rule settled, and it is answered with the effective total.
    */
   public Greeting onHello(Session session, Hello hello) {
     session.greeting = true;
@@ -555,6 +559,7 @@ public class TargetRegistry implements TargetPresence {
             session.targetName, recorded.target().loginClaude, recorded.target().loginKimi);
         events.loginChanged(recorded.target(), login.checkedAt());
         allocation.requestPass();
+        loginIssues.nudge();
       }
     } catch (RuntimeException e) {
       LOG.warnf("Target %s's login state was not recorded: %s", session.targetName, e.toString());
@@ -741,6 +746,23 @@ public class TargetRegistry implements TargetPresence {
           }
         },
         "the login probe image");
+  }
+
+  @Override
+  public void slotsChanged(UUID targetId) {
+    if (targetId == null) {
+      return;
+    }
+    async(
+        () -> {
+          Session session = serving(targetId);
+          if (session != null) {
+            reAck(session);
+            sendEstate(session);
+          }
+        },
+        "the slots of target " + targetId);
+    allocation.requestPass();
   }
 
   /** {@code probeLogin} to the target's serving connection; false when none took it. */

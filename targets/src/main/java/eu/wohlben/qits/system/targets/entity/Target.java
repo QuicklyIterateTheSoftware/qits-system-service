@@ -30,9 +30,29 @@ public class Target extends PanacheEntityBase implements CausedRow {
 
   public String description;
 
-  /** What the runner said in its last {@code hello}: the target's total. */
+  /**
+   * The target's effective total (qits-2940), what placement, the ack and every view read: the
+   * smaller of {@link #slotsSetting} and {@link #slotsByMemory} where either is known, else {@link
+   * #slotsReported} (else 0). Written only by {@code control.Targets}' recalculation.
+   */
   @Column(name = "slots_total", nullable = false)
   public int slotsTotal;
+
+  /** What the runner said in its last {@code hello} ({@code QITS_SYSTEM_RUNNER_SLOTS}); null before one. */
+  @Column(name = "slots_reported")
+  public Integer slotsReported;
+
+  /** The ceiling an operator set (PATCH {@code slots}, qits-2940); null is none. */
+  @Column(name = "slots_setting")
+  public Integer slotsSetting;
+
+  /**
+   * The most leases of one type the target's memory holds, as last derived ({@code
+   * SlotAllocator.slotsByMemory}, qits-2940); null when it could not be: no memory reported, or no
+   * price for any type it may take.
+   */
+  @Column(name = "slots_by_memory")
+  public Integer slotsByMemory;
 
   @Column(name = "reserved_ci", nullable = false)
   public int reservedCi;
@@ -253,6 +273,48 @@ public class Target extends PanacheEntityBase implements CausedRow {
     maximums.put(SlotType.DESK, maxDesk);
     maximums.put(SlotType.AGENT, maxAgent);
     return maximums;
+  }
+
+  /** Where the effective total comes from: the setting, the memory, or the runner's hello. */
+  public enum SlotsSource {
+    SETTING,
+    MEMORY,
+    REPORTED
+  }
+
+  /**
+   * The effective total of {@code setting}, {@code byMemory} and {@code reported} (qits-2940): the
+   * smaller of the first two that are known, else {@code reported}, else 0; never below 0.
+   */
+  public static int effectiveSlots(Integer setting, Integer byMemory, Integer reported) {
+    Integer chosen;
+    if (setting != null && byMemory != null) {
+      chosen = Math.min(setting, byMemory);
+    } else if (setting != null) {
+      chosen = setting;
+    } else if (byMemory != null) {
+      chosen = byMemory;
+    } else {
+      chosen = reported;
+    }
+    return chosen == null ? 0 : Math.max(0, chosen);
+  }
+
+  /**
+   * Which figure {@link #effectiveSlots} chose: {@code SETTING} when the setting is at or below the
+   * memory's (or the memory derived none), {@code MEMORY} when the memory's is below the setting (or
+   * there is no setting), {@code REPORTED} when there is neither.
+   */
+  public static SlotsSource slotsSource(Integer setting, Integer byMemory) {
+    if (setting != null && (byMemory == null || setting <= byMemory)) {
+      return SlotsSource.SETTING;
+    }
+    return byMemory != null ? SlotsSource.MEMORY : SlotsSource.REPORTED;
+  }
+
+  /** {@link #slotsSource(Integer, Integer)} of this row. */
+  public SlotsSource slotsSource() {
+    return slotsSource(slotsSetting, slotsByMemory);
   }
 
   public int reservationsSum() {

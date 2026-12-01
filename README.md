@@ -247,6 +247,25 @@ never held by it, so the memory goes to the short runs instead. A capped lease w
 has builder room for an image-building CI lease` (or, pinned, the target and its builder named); a
 runner too old to report the width (null) caps nothing.
 
+**The slots total follows the memory** (qits-2940). The runner's `hello` carries
+`QITS_SYSTEM_RUNNER_SLOTS`, fixed at install, and it was once the whole story: the workstation said 6
+where its memory holds three 6g CI leases beside its builder, ws-proof 8 where it holds five. Now
+`slotsTotal` — what placement, the runner's `ack`, the warm images and the `slots` health check all
+read — is the EFFECTIVE total of three figures, shown in the target's `slots`: `setting` (an
+operator's ceiling, the patch's `slots`: 0..1024 sets it, an explicit `null` clears it, absent leaves
+it), `byMemory` (the most leases of one type the memory holds: the capacity above, less the builder
+for CI or for every type once CI is reserved, over the type's last charge there, else the estate's
+newest; the largest over the types the target may take, those whose maximum is unset or above 0;
+null without memory or without any price) and `reported` (the hello's). It is the smaller of
+`setting` and `byMemory` where either is known, else `reported`; `slots.source` says which —
+`SETTING`, `MEMORY` or `REPORTED`. It is recalculated on a hello, on a memory report that moved
+`memoryMaxBytes`, `memoryTotalBytes` or `builderMemoryBytes`, on a patch of the slots, reservations,
+maximums or reserve, at every boot (the global reserve moves only on a deploy), and by `POST
+/system/api/targets/{id}/slots/recalculate`; a total that moved is acked to the serving runner at
+once, with its estate, and an allocation pass follows. A patch judges `RESERVATIONS_EXCEED_TOTAL` and
+`SLOTS_EXCEED_MEMORY` against the total it results in; a memory report that drops it below the
+reservations is never refused — the `slots` health check reports it, naming the `source`.
+
 What that costs, counted rather than lost: ws-proof (16 GiB, so 14 GiB of capacity, CI reserved 2)
 holds one 6g lease beside its 8 GiB builder (6 + 8 = 14), not two — a CI lease, since qits-2515; the workstation (31.2 GiB, so
 29.2 GiB of capacity) goes from four concurrent 6g leases to three once it takes CI (4 × 6 + 8 = 32 >
@@ -256,9 +275,10 @@ outside their caps — not a regression.
     POST   /system/api/targets                       declare one; answers its install line, once
     GET    /system/api/targets[/{id}[/health]]       slots, reservations, maximums, used, login, ...
     PATCH  /system/api/targets/{id}                  description, reservations, maximums,
-                                                     nodeMemoryReserve (409
+                                                     nodeMemoryReserve, slots (409
                                                      RESERVATIONS_EXCEED_TOTAL, MAXIMUM_BELOW_RESERVATION;
                                                      400 SLOTS_EXCEED_MEMORY)
+    POST   /system/api/targets/{id}/slots/recalculate    recalculateTargetSlots: the total now
     DELETE /system/api/targets/{id}                  409 TARGET_BUSY while a lease is live; else Retire
     POST   /system/api/targets/{id}/registration-token | greenlight | healthcheck | login-check
     POST   /system/api/targets/{id}/sign-ins        {harness: claude|kimi}: 202 STARTING; the runner logs in

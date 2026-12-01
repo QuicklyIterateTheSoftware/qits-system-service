@@ -2,6 +2,7 @@ package eu.wohlben.qits.system.targets;
 
 import eu.wohlben.qits.system.targets.entity.Lease;
 import eu.wohlben.qits.system.targets.entity.LeaseState;
+import eu.wohlben.qits.system.targets.entity.LoginIssue;
 import eu.wohlben.qits.system.targets.entity.LoginValue;
 import eu.wohlben.qits.system.targets.entity.SlotType;
 import eu.wohlben.qits.system.targets.entity.Target;
@@ -19,11 +20,12 @@ public final class TargetRows {
 
   private TargetRows() {}
 
-  /** Removes every audit row, warm image, lease, work volume and target. */
+  /** Removes every sign-in issue row, audit row, warm image, lease, work volume and target. */
   public static void clear() {
     QuarkusTransaction.requiringNew()
         .run(
             () -> {
+              LoginIssue.deleteAll();
               TargetAudit.deleteAll();
               WarmImage.deleteAll();
               Lease.deleteAll();
@@ -42,6 +44,7 @@ public final class TargetRows {
               target.id = id;
               target.name = name;
               target.slotsTotal = slots;
+              target.slotsReported = slots;
               target.clientId = clientId;
               target.registeredAt = clientId == null ? null : T0;
               target.loginClaude = LoginValue.UNKNOWN;

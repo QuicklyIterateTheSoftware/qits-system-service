@@ -4,6 +4,12 @@
     "name": "lab",
     "description": "the lab box",
     "slotsTotal": 0,
+    "slots": {
+      "setting": null,
+      "byMemory": null,
+      "reported": null,
+      "source": "REPORTED"
+    },
     "reservations": {
       "ci": 2,
       "workspace": 2,

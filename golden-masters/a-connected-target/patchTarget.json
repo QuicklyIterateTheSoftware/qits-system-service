@@ -3,6 +3,12 @@
   "name": "lab",
   "description": null,
   "slotsTotal": 4,
+  "slots": {
+    "setting": null,
+    "byMemory": null,
+    "reported": 4,
+    "source": "REPORTED"
+  },
   "reservations": {
     "ci": 0,
     "workspace": 0,
