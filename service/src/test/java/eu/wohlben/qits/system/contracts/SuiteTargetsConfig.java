@@ -65,6 +65,41 @@ record SuiteTargetsConfig(String idpUrl, String clientId, String secret) impleme
   }
 
   @Override
+  public LoginIssues loginIssues() {
+    return new LoginIssues() {
+      @Override
+      public boolean enabled() {
+        return false;
+      }
+
+      @Override
+      public List<String> harnesses() {
+        return List.of("claude");
+      }
+
+      @Override
+      public String project() {
+        return "qits";
+      }
+
+      @Override
+      public Duration sweep() {
+        return Duration.ofMinutes(5);
+      }
+
+      @Override
+      public String projectsUrl() {
+        return "";
+      }
+
+      @Override
+      public String egressUrl() {
+        return "";
+      }
+    };
+  }
+
+  @Override
   public Docker docker() {
     return new Docker() {
       @Override
