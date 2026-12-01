@@ -38,6 +38,7 @@ import eu.wohlben.qits.systemrunner.protocol.SystemRunnerAck;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerCapabilities;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerProtocol;
 import io.quarkus.runtime.Startup;
+import io.quarkus.scheduler.Scheduled;
 import io.quarkus.websockets.next.CloseReason;
 import io.quarkus.websockets.next.WebSocketConnection;
 import jakarta.annotation.PreDestroy;
@@ -52,6 +53,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -127,6 +129,13 @@ public class TargetRegistry implements TargetPresence {
    * runner must not remove its namespace from the node, which the new runner takes over.
    */
   public static final String REREGISTERED = "REREGISTERED";
+
+  /**
+   * The close reason of a connection that sent no frame for {@code
+   * qits.system.targets.silence-limit} (qits-2944). Any close but {@link
+   * RunnerWire.CloseReason#RUNNER_DELETED} has a live runner dial again.
+   */
+  public static final String SILENT = "SILENT";
 
   static final Duration SEND_TIMEOUT = Duration.ofSeconds(30);
 
@@ -218,6 +227,11 @@ public class TargetRegistry implements TargetPresence {
     private volatile boolean greeting;
     private volatile String runnerVersion;
     private volatile Instant seenWrittenAt;
+    /**
+     * When this connection last sent a frame — any frame, a heartbeat included — or was admitted
+     * (qits-2944): what {@link #closeSilent} judges it by.
+     */
+    private volatile Instant heardAt = Instant.now();
     /** The probe image this connection's newest {@code ack} named; null for none. */
     private volatile String probeImage;
 
@@ -433,6 +447,66 @@ public class TargetRegistry implements TargetPresence {
     return retiring;
   }
 
+  /** When the target's serving connection last sent a frame (qits-2944); empty when none serves. */
+  public Optional<Instant> heardAt(UUID targetId) {
+    Session session = serving(targetId);
+    return session == null ? Optional.empty() : Optional.of(session.heardAt);
+  }
+
+  /** {@code session} sent a frame: it is not silent (qits-2944). */
+  public void heard(Session session) {
+    session.heardAt = Instant.now();
+  }
+
+  /**
+   * <b>A socket nobody speaks on is not a connection</b> (qits-2944). A runner sends a heartbeat
+   * every ten seconds; a machine that goes to sleep sends nothing at all, not even a FIN, so its
+   * socket stays open here until the TCP stack gives up — measured on the workstation at about
+   * sixteen minutes. For all that time the target read as connected: an end of its lease went
+   * ENDING rather than ENDED, and the ENDING deadline nudged a dead socket and then quarantined the
+   * target for not acting on it. So every open connection that has sent no frame since before
+   * {@code now - silence-limit} is dropped — out of the registry at once ({@link #onClose}, so the
+   * target is disconnected, announced, and its reconnect grace and absent deadline run from now),
+   * then closed {@link #SILENT}. A runner that is alive dials again. {@code now} is the caller's
+   * clock, which is how the suite judges it. Answers the targets whose connections it dropped.
+   */
+  public List<UUID> closeSilent(Instant now) {
+    List<UUID> dropped = new ArrayList<>();
+    Duration limit = config.silenceLimit();
+    for (List<Session> held : List.copyOf(sessions.values())) {
+      for (Session session : held) {
+        Instant heard = session.heardAt;
+        if (!session.isOpen() || heard.plus(limit).isAfter(now)) {
+          continue;
+        }
+        LOG.warnf(
+            "Target %s (%s) sent nothing on connection %s since %s; dropping it %s",
+            session.targetName, session.targetId, session.connection.id(), heard, SILENT);
+        onClose(session);
+        closeBounded(
+            session.connection,
+            new CloseReason(CLOSE_POLICY, SILENT),
+            "the silent connection of target " + session.targetName);
+        if (!dropped.contains(session.targetId)) {
+          dropped.add(session.targetId);
+        }
+      }
+    }
+    return dropped;
+  }
+
+  @Scheduled(
+      every = "{qits.system.targets.silence-check-interval}",
+      delayed = "{qits.system.targets.silence-check-interval}",
+      concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+  void silenceCheck() {
+    try {
+      closeSilent(Instant.now());
+    } catch (RuntimeException e) {
+      LOG.warnf("The silence check of the target runner sockets did not complete: %s", e.toString());
+    }
+  }
+
   public void onHeartbeat(Session session) {
     Instant now = Instant.now();
     Instant written = session.seenWrittenAt;
@@ -619,6 +693,12 @@ public class TargetRegistry implements TargetPresence {
   @Override
   public boolean connected(UUID targetId) {
     return serving(targetId) != null;
+  }
+
+  @Override
+  public OptionalLong servingConnection(UUID targetId) {
+    Session session = serving(targetId);
+    return session == null ? OptionalLong.empty() : OptionalLong.of(session.order);
   }
 
   /** Since when it has held a socket without a break; null while it holds none. */

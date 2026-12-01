@@ -50,6 +50,15 @@ public interface TargetsConfig {
 
   Duration reconnectGrace();
 
+  /**
+   * How long a runner connection may send no frame before it is dropped as silent (qits-2944): a
+   * sleeping machine's socket otherwise stays open until TCP gives up.
+   */
+  Duration silenceLimit();
+
+  /** How often the runner connections are judged against {@link #silenceLimit}. */
+  String silenceCheckInterval();
+
   String commissionReconcileInterval();
 
   Duration estateInterval();

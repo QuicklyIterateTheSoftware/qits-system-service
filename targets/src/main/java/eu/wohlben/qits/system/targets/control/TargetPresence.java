@@ -2,6 +2,7 @@ package eu.wohlben.qits.system.targets.control;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 
 /**
@@ -15,6 +16,13 @@ public interface TargetPresence {
 
   /** Whether the target holds a greeted, serving connection right now. */
   boolean connected(UUID targetId);
+
+  /**
+   * The serving connection's number, empty when {@link #connected} is not: a new connection gets a
+   * new number, so a caller that remembers it can tell the runner it told something from one that
+   * dialled since (qits-2944).
+   */
+  OptionalLong servingConnection(UUID targetId);
 
   /**
    * Whether the target is still present as of {@code now}: it holds an open connection, or it has

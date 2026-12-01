@@ -161,7 +161,8 @@ every call, refused ones included. `TargetAuditLog` writes each row in its own t
 throws. ENDING has a deadline, `LeaseEndingDeadline` — one nudge (the estate again), then ENDED
 after the grace; its `sweep(Instant)` takes the clock, which is how the suite drives it. A nudged
 lease ENDED on a still-connected target quarantines that target BEFORE the end (whose pass would grant
-the slot back), and the same sweep queues again every GRANTED lease without a work key whose target
+the slot back) — only when the nudge went to the connection still serving (qits-2944,
+`TargetPresence.servingConnection`): a target that redialled since is nudged again instead, and the same sweep queues again every GRANTED lease without a work key whose target
 is not `TargetPresence.present` (qits-1829). Its third pass settles the leases of a target without a
 connection for `qits.system.leases.absent-deadline` (PT30M, from `TargetPresence.absentSince`, which
 counts from the process's start for a target not seen since): a RUNNING CI lease is FAILED and an
@@ -170,6 +171,14 @@ DESK and AGENT leases are left alone however long the target is away: their cont
 that outlive an edge outage, and FAILED would have the returning runner remove them. An end of a GRANTED or
 RUNNING lease whose target holds no connection is ENDED at once, never ENDING: no runner is there to
 report the container gone.
+
+**Connected means heard from, not merely a socket open** (qits-2944). A sleeping machine sends no
+FIN, so its socket stayed open here ~16 minutes and the target read as connected: its lease's end
+went ENDING and the deadline quarantined it. `TargetRegistry.closeSilent(Instant)` drops every
+connection with no frame for `qits.system.targets.silence-limit` (PT1M; heartbeats are 10 s) — out
+of the registry first (`onClose`), then closed `SILENT` — on a `silence-check-interval` tick (24h in
+the suite, which calls it with its own clock, `LeaseEndingDisconnectTest`). A frame on a dropped
+session is ignored.
 
 **Docker on a target is a request/answer pair on the runner socket, and every call is audited**
 (epic qits-1621). `runner/TargetDocker` sends `Docker` and waits on a future keyed by `requestId`
