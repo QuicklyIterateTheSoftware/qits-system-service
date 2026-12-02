@@ -64,6 +64,7 @@ erDiagram
     string description
     instant dialback_failed_at
     int dialback_failures "not null"
+    boolean git_mirror "not null"
     jsonb health
     long kernel_oom_kills
     instant last_health_check_at
@@ -83,6 +84,8 @@ erDiagram
     long memory_total_bytes
     string name "not null"
     long node_memory_reserve_bytes
+    string node_mirror_client_id
+    string node_mirror_client_secret
     long node_oom_kills
     string quarantine_reason
     instant quarantined_at
