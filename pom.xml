@@ -130,7 +130,7 @@
              rather than reporting UNKNOWN until its first lease. Same pin qits-projects-service
              carries for the refinement image, moved by qits-maintenance on maintenance/dependencies
              like any other internal pin; never by hand. -->
-        <qits.workspace-daemon-protocol.version>2026.1201.175952</qits.workspace-daemon-protocol.version>
+        <qits.workspace-daemon-protocol.version>2026.1202.14600</qits.workspace-daemon-protocol.version>
         <zonky.embedded-postgres.version>2.2.2</zonky.embedded-postgres.version>
         <zonky.postgres-binaries.version>18.6.0</zonky.postgres-binaries.version>
         <qits.maven.repository.url>https://registry.qits.wohlben.eu/artifacts/maven/maven</qits.maven.repository.url>
@@ -157,7 +157,7 @@
         <qits.pact-consumer.version>2026.1106.507</qits.pact-consumer.version>
         <qits.idp-golden-masters.version>2026.1127.193523</qits.idp-golden-masters.version>
         <!-- qits-projects' recorded answers, for contracts/ProjectsConsumerPactTest (qits-2907). -->
-        <qits.projects-golden-masters.version>2026.1130.200048</qits.projects-golden-masters.version>
+        <qits.projects-golden-masters.version>2026.1201.221321</qits.projects-golden-masters.version>
         <!-- The provider half: each consumer's pact, published as a jar holding
              `pacts/<consumer>_qits-system-service.json` and verified by
              contracts/ConsumerPactVerificationTest. qits-landing-app is the first (its target
