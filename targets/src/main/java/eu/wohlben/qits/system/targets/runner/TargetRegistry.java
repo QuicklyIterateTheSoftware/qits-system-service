@@ -34,6 +34,7 @@ import eu.wohlben.qits.systemrunner.protocol.NodeMemory;
 import eu.wohlben.qits.systemrunner.protocol.ProbeLogin;
 import eu.wohlben.qits.systemrunner.protocol.SignInProgress;
 import eu.wohlben.qits.systemrunner.protocol.SlotImages;
+import eu.wohlben.qits.systemrunner.protocol.NodeMirror;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerAck;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerCapabilities;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerProtocol;
@@ -79,7 +80,8 @@ import org.jboss.logging.Logger;
  * the successor's {@code inventory} reports the same leases.
  *
  * <p><b>What a greeted connection is told, in order</b>: {@code ack} with the slot images, the probe
- * image and the registry mirrors — {@code slots} 0 while quarantined, followed by {@code
+ * image, the registry mirrors and the node mirror ({@link #nodeMirror}, qits-3003) — {@code slots}
+ * 0 while quarantined, followed by {@code
  * quarantined} — then {@code estate}; and {@code healthCheck} when the target awaits its first one
  * or has just come back ({@link TargetHealth}). The estate is sent again on every change ({@link
  * #estateChanged}) and every {@code estate-interval}, always from a successful read: the runner
@@ -359,7 +361,7 @@ public class TargetRegistry implements TargetPresence {
             "Target %s said hello as %s and the pin is %s, and it cannot be upgraded: %s",
             row.name, hello.runnerVersion(), pin.orElseThrow(), unconfigured.getMessage());
         if (speaks) {
-          send(session, ack(session, 0));
+          send(session, ack(session, row, 0));
         }
         return Greeting.GREETED;
       }
@@ -368,7 +370,7 @@ public class TargetRegistry implements TargetPresence {
           row.name, hello.runnerVersion(), pin.orElseThrow(), image);
       send(session, new Upgrade(pin.orElseThrow(), image, null));
       if (speaks) {
-        send(session, ack(session, 0));
+        send(session, ack(session, row, 0));
       }
       return Greeting.GREETED;
     }
@@ -379,7 +381,7 @@ public class TargetRegistry implements TargetPresence {
         hello.runnerVersion(),
         row.slotsTotal,
         row.quarantined() ? "; quarantined: " + row.quarantineReason : "");
-    send(session, ack(session, slots));
+    send(session, ack(session, row, slots));
     if (row.quarantined()) {
       send(session, quarantinedFrame(row.quarantineReason, row.quarantinedAt));
     }
@@ -845,6 +847,21 @@ public class TargetRegistry implements TargetPresence {
     allocation.requestPass();
   }
 
+  @Override
+  public void nodeMirrorChanged(UUID targetId) {
+    if (targetId == null) {
+      return;
+    }
+    async(
+        () -> {
+          Session session = serving(targetId);
+          if (session != null) {
+            reAck(session);
+          }
+        },
+        "the node mirror of target " + targetId);
+  }
+
   /** {@code probeLogin} to the target's serving connection; false when none took it. */
   public boolean probeLogin(UUID targetId) {
     Session session = serving(targetId);
@@ -988,7 +1005,7 @@ public class TargetRegistry implements TargetPresence {
   private void reAck(Session session) {
     Target row = targets.find(session.targetId);
     if (row != null) {
-      send(session, ack(session, slots(row)));
+      send(session, ack(session, row, slots(row)));
     }
   }
 
@@ -996,8 +1013,11 @@ public class TargetRegistry implements TargetPresence {
     return row.quarantined() ? 0 : Math.max(0, row.slotsTotal);
   }
 
-  /** {@code ack} with the system runner's extension: slot images, probe image, registry mirrors. */
-  Ack ack(Session session, int slots) {
+  /**
+   * {@code ack} with the system runner's extension: slot images, probe image, registry mirrors and
+   * the target's node mirror ({@link #nodeMirror}).
+   */
+  Ack ack(Session session, Target row, int slots) {
     String probe = probeImages.current();
     session.probeImage = probe;
     Map<String, String> images = config.slotImages();
@@ -1009,8 +1029,47 @@ public class TargetRegistry implements TargetPresence {
                 images.get(SlotType.DESK.key()),
                 images.get(SlotType.AGENT.key())),
             probe,
-            addresses.registryMirrors());
+            addresses.registryMirrors(),
+            nodeMirror(row));
     return new Ack(SystemRunnerProtocol.CAPABILITY_VERSION, slots, null, extension.extensions());
+  }
+
+  /**
+   * The {@code nodeMirror} an ack carries (qits-3003): on, with the image, the row's {@code
+   * node-mirror} client and the platform's public addresses, while the row's option is on, {@code
+   * qits.system.targets.node-mirror-image} is set and there is a public domain; else {@link
+   * NodeMirror#OFF}. A quarantine does not turn it off: the mirror serves the leases that are still
+   * there, and a quarantine that came and went would otherwise replace the container twice.
+   */
+  NodeMirror nodeMirror(Target row) {
+    return nodeMirror(row, config.nodeMirrorImage(), addresses);
+  }
+
+  /** {@link #nodeMirror(Target)} of the image {@code configured}, pure but for the addresses. */
+  static NodeMirror nodeMirror(
+      Target row, Optional<String> configured, TargetAddresses addresses) {
+    if (row == null
+        || !row.gitMirror
+        || row.nodeMirrorClientId == null
+        || row.nodeMirrorClientSecret == null
+        || !addresses.configured()) {
+      return NodeMirror.OFF;
+    }
+    Optional<String> image =
+        configured == null
+            ? Optional.empty()
+            : configured.map(String::trim).filter(value -> !value.isEmpty());
+    if (image.isEmpty()) {
+      return NodeMirror.OFF;
+    }
+    return NodeMirror.on(
+        image.get(),
+        row.nodeMirrorClientId,
+        row.nodeMirrorClientSecret,
+        addresses.tokenUrl(),
+        addresses.githostUrl(),
+        addresses.eventsUrl(),
+        addresses.projectsUrl());
   }
 
   private static Quarantined quarantinedFrame(String reason, Instant since) {

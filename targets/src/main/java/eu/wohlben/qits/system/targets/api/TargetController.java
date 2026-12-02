@@ -179,7 +179,16 @@ public class TargetController {
                       + " smaller of this and what the target's memory holds. Absent leaves it, an"
                       + " explicit null clears it, so the memory's figure (or, with no memory, the"
                       + " runner's hello) is the total again")
-          JsonNode slots) {}
+          JsonNode slots,
+      @Schema(
+              description =
+                  "Whether the target keeps a node mirror (qits-3003): a read-only git mirror its"
+                      + " runner runs beside the leases, which workspaces there clone and fetch"
+                      + " from instead of qits-githost. Turning it on commissions the mirror's"
+                      + " client at qits-idp, turning it off gives it back; the runner is acked"
+                      + " again either way and starts or stops the mirror without a reinstall."
+                      + " Absent or null leaves it")
+          Boolean gitMirror) {}
 
   @Schema(name = "RotateTargetRegistrationTokenRequest")
   public record RotateTargetRegistrationTokenRequest(
@@ -368,8 +377,8 @@ public class TargetController {
   @Operation(
       operationId = "patchTarget",
       summary =
-          "Change a target's description, reservations, maximums, node memory reserve or slots"
-              + " setting")
+          "Change a target's description, reservations, maximums, node memory reserve, slots"
+              + " setting or node mirror")
   @APIResponse(responseCode = "200", description = "The target as it now is")
   @APIResponse(
       responseCode = "400",
@@ -385,22 +394,56 @@ public class TargetController {
           "RESERVATIONS_EXCEED_TOTAL: their sum is above the target's effective slots total as"
               + " the patch leaves it; MAXIMUM_BELOW_RESERVATION: a type's maximum is below its"
               + " reservation")
+  @APIResponse(
+      responseCode = "502",
+      description = "IDP_REFUSED: qits-idp did not commission the node mirror's client")
+  @APIResponse(
+      responseCode = "503",
+      description = "COMMISSIONING_OFF: gitMirror turned on, and this service commissions nothing")
   public TargetViews.TargetDto patch(@PathParam("id") String id, PatchTargetRequest request) {
     requireMachineAudience();
     PatchTargetRequest change =
-        request == null ? new PatchTargetRequest(null, null, null, null, null) : request;
+        request == null ? new PatchTargetRequest(null, null, null, null, null, null) : request;
     UUID targetId = targetId(id);
     Targets.Maximums maximums = maximums(change.maximums());
     Targets.NodeMemoryReserve reserve = nodeMemoryReserve(change.nodeMemoryReserve());
     Targets.SlotsSetting setting = slotsSetting(change.slots());
-    Target patched =
-        targets.patch(
-            targetId,
-            change.description(),
-            change.reservations() == null ? null : change.reservations().reservations(),
-            maximums,
-            reserve,
-            setting);
+    Targets.GitMirror gitMirror = gitMirror(targetId, change.gitMirror());
+    Targets.Patched outcome;
+    try {
+      outcome =
+          targets.patch(
+              targetId,
+              change.description(),
+              change.reservations() == null ? null : change.reservations().reservations(),
+              maximums,
+              reserve,
+              setting,
+              gitMirror);
+    } catch (RuntimeException refused) {
+      if (gitMirror != null && gitMirror.clientId() != null) {
+        idp.decommissionNodeMirrorClient(gitMirror.clientId());
+      }
+      throw refused;
+    } finally {
+      if (gitMirror != null && gitMirror.clientId() != null) {
+        idp.nodeMirrorSettled(targetId);
+      }
+    }
+    Target patched = outcome.target();
+    for (String released : outcome.releasedMirrorClients()) {
+      if (!idp.decommissionNodeMirrorClient(released)) {
+        LOG.warnf(
+            "Target %s's node mirror client %s is still live at qits-idp; the commission"
+                + " reconcile reaps it",
+            targetId, released);
+      }
+    }
+    if (outcome.gitMirrorMoved()) {
+      LOG.infof(
+          "Target %s (%s) %s its node mirror, set by %s",
+          patched.name, targetId, patched.gitMirror ? "keeps" : "no longer keeps", by());
+    }
     if (change.reservations() != null) {
       registry.estateChanged(targetId);
     }
@@ -410,6 +453,36 @@ public class TargetController {
       allocation.requestPass();
     }
     return views.view(patched);
+  }
+
+  /**
+   * The patch's node mirror option: null when the request does not name it. Turning it on for a
+   * target whose option is off commissions the mirror's client first (patiently; 502 when qits-idp
+   * refuses, 503 when this service commissions nothing), outside any transaction; the row decides
+   * in the patch's own, and a client it does not keep is given back.
+   */
+  private Targets.GitMirror gitMirror(UUID targetId, Boolean wanted) {
+    if (wanted == null) {
+      return null;
+    }
+    if (!wanted) {
+      return Targets.GitMirror.OFF;
+    }
+    Target current = targets.get(targetId);
+    if (current.gitMirror && current.nodeMirrorClientId != null) {
+      return new Targets.GitMirror(true, null, null);
+    }
+    requireCommissioning();
+    TargetRunnerCommissioner.RunnerClient client;
+    try {
+      client = idp.nodeMirrorClient(targetId);
+    } catch (TargetRunnerCommissioner.CommissionFailedException failed) {
+      throw new TargetRefusal(
+          502,
+          TargetRefusal.IDP_REFUSED,
+          "qits-idp did not commission the node mirror's client: " + failed.getMessage());
+    }
+    return Targets.GitMirror.on(client.clientId(), client.secret());
   }
 
   @POST
@@ -446,6 +519,9 @@ public class TargetController {
     }
     if (gone.registrationTokenId != null) {
       idp.deleteToken(gone.registrationTokenId);
+    }
+    if (gone.nodeMirrorClientId != null) {
+      idp.decommissionNodeMirrorClient(gone.nodeMirrorClientId);
     }
     events.targetDeleted(gone.id, gone.name);
     LOG.infof("Target %s (%s) decommissioned", gone.name, gone.id);

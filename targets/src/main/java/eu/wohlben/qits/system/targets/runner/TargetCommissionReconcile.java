@@ -21,10 +21,10 @@ import java.util.Set;
 import org.jboss.logging.Logger;
 
 /**
- * Gives back the {@code target-runner*} credentials no target row holds any more — the pattern of
+ * Gives back the {@code target-runner*} and {@code node-mirror} credentials no target row holds any more — the pattern of
  * qits-projects-service's {@code DeskRunnerCommissionReconcile}.
  *
- * <p><b>Two arms, judged by the target table.</b> A {@code target-runner} client belongs to the
+ * <p><b>Judged by the target table.</b> A {@code target-runner} client belongs to the
  * target its {@code contextId} names, and is decommissioned when that row is gone or names a
  * different client; a row with no client yet spares every client of its target (a registration
  * between the commission and the write), and so does a row holding a pending registration token (a
@@ -33,7 +33,12 @@ import org.jboss.logging.Logger;
  * no row's {@code registration_token_id} names it; one younger than {@link #TOKEN_GRACE} is spared,
  * because a create and a rotation commission it before the row names it.
  *
- * <p>It only ever deletes what the issuer just listed, filtered to its two kinds; a listing, or a
+ * <p>A {@code node-mirror} client (qits-3003) is decommissioned when no row's {@code
+ * node_mirror_client_id} names it, unless its target's mirror is being commissioned right now
+ * ({@link TargetRunnerCommissioner#commissioningNodeMirror}): the commission lands before the row
+ * names it.
+ *
+ * <p>It only ever deletes what the issuer just listed, filtered to its three kinds; a listing, or a
  * target table, that could not be read reaps nothing. At boot (packaged runs only) and every {@code
  * qits.system.targets.commission-reconcile-interval}. Never throws.
  */
@@ -71,7 +76,7 @@ public class TargetCommissionReconcile {
       if (!commissioner.enabled()) {
         return 0;
       }
-      return reapClients() + reapRegistrationTokens(Instant.now());
+      return reapClients() + reapNodeMirrorClients() + reapRegistrationTokens(Instant.now());
     } catch (RuntimeException e) {
       LOG.warnf("The target commission reconcile did not complete: %s", e.toString());
       return 0;
@@ -100,6 +105,43 @@ public class TargetCommissionReconcile {
           client.contextId(),
           row == null ? "is gone" : "is registered as " + row.clientId());
       commissioner.decommissionClient(client.clientId());
+      reaped++;
+    }
+    return reaped;
+  }
+
+  /**
+   * A {@code node-mirror} client (qits-3003) belongs to the target its {@code contextId} names, and
+   * is decommissioned when that row is gone or names another (or none: the option is off); a
+   * target whose mirror client is being commissioned right now spares every one of its own.
+   */
+  int reapNodeMirrorClients() {
+    Optional<List<TargetRunnerCommissioner.LiveClient>> live =
+        commissioner.liveClients(TargetRunnerCommissioner.NODE_MIRROR_KIND);
+    if (live.isEmpty() || live.get().isEmpty()) {
+      return 0;
+    }
+    Map<String, Credentials> rows = credentials();
+    if (rows == null) {
+      return 0;
+    }
+    int reaped = 0;
+    for (TargetRunnerCommissioner.LiveClient client : live.get()) {
+      Credentials row = rows.get(client.contextId());
+      if (sparesNodeMirror(
+          row, client.clientId(), commissioner.commissioningNodeMirror(client.contextId()))) {
+        continue;
+      }
+      LOG.infof(
+          "Decommissioning node mirror client %s of target %s, which %s",
+          client.clientId(),
+          client.contextId(),
+          row == null
+              ? "is gone"
+              : row.nodeMirrorClientId() == null
+                  ? "keeps no node mirror"
+                  : "holds " + row.nodeMirrorClientId());
+      commissioner.decommissionNodeMirrorClient(client.clientId());
       reaped++;
     }
     return reaped;
@@ -139,7 +181,7 @@ public class TargetCommissionReconcile {
     return reaped;
   }
 
-  record Credentials(String clientId, String registrationTokenId) {}
+  record Credentials(String clientId, String registrationTokenId, String nodeMirrorClientId) {}
 
   /**
    * Whether target row {@code row} keeps {@code clientId} alive: it is the row's client, or the row
@@ -153,12 +195,22 @@ public class TargetCommissionReconcile {
             || row.clientId().equals(clientId));
   }
 
+  /**
+   * Whether target row {@code row} keeps node mirror client {@code clientId} alive: it is the row's,
+   * or the row's target is {@code commissioning} one right now (it may not name it yet).
+   */
+  static boolean sparesNodeMirror(Credentials row, String clientId, boolean commissioning) {
+    return commissioning || row != null && clientId.equals(row.nodeMirrorClientId());
+  }
+
   private Map<String, Credentials> credentials() {
     try {
       Map<String, Credentials> rows = new HashMap<>();
       for (Target target : targets.list()) {
         rows.put(
-            target.id.toString(), new Credentials(target.clientId, target.registrationTokenId));
+            target.id.toString(),
+            new Credentials(
+                target.clientId, target.registrationTokenId, target.nodeMirrorClientId));
       }
       return rows;
     } catch (RuntimeException e) {

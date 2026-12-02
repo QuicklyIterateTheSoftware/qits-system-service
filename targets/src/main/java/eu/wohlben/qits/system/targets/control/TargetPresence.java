@@ -9,7 +9,7 @@ import java.util.UUID;
  * What the allocator needs from the runner sockets, and nothing more: whether a target is
  * connected (a greeted connection at the pin), whether it is still present and since when it has
  * been without a connection, a way to have its estate pushed, and a way to tell its runner it is
- * quarantined or that its slots total moved. {@code runner/TargetRegistry} is the one
+ * quarantined, that its slots total moved or that its node mirror option did. {@code runner/TargetRegistry} is the one
  * implementation; keeping it an interface keeps the control layer free of socket types.
  */
 public interface TargetPresence {
@@ -63,4 +63,11 @@ public interface TargetPresence {
    * thread, and an allocation pass is requested — a rise may grant a queued lease.
    */
   void slotsChanged(UUID targetId);
+
+  /**
+   * The target's node mirror option changed (qits-3003): its serving connection is acked again,
+   * off the caller's thread, and the runner starts or stops the mirror from that ack. No estate and
+   * no allocation pass: neither depends on it.
+   */
+  void nodeMirrorChanged(UUID targetId);
 }

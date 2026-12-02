@@ -29,6 +29,13 @@ public interface TargetsConfig {
   /** The login probe's image when no WORKSPACE, DESK or AGENT lease names one; see {@code ProbeImages}. */
   Optional<String> probeImage();
 
+  /**
+   * The node mirror's image (qits-3003), {@code registry.qits.<d>/qits/qits-mirror-node:<version>},
+   * which an {@code ack} names for a target with {@code gitMirror} on. Unset is no mirror anywhere:
+   * every ack carries {@code nodeMirror} off.
+   */
+  Optional<String> nodeMirrorImage();
+
   /** The platform's public domain; blank or dotless is none. */
   Optional<String> domain();
 

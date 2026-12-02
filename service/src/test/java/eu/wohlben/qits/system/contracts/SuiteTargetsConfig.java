@@ -30,6 +30,11 @@ record SuiteTargetsConfig(String idpUrl, String clientId, String secret) impleme
   }
 
   @Override
+  public Optional<String> nodeMirrorImage() {
+    return Optional.empty();
+  }
+
+  @Override
   public Optional<String> domain() {
     return Optional.empty();
   }
