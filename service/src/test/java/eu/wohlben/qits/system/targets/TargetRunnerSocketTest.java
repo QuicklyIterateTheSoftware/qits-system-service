@@ -26,6 +26,7 @@ import eu.wohlben.qits.systemrunner.protocol.DesiredState;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
 import eu.wohlben.qits.systemrunner.protocol.HealthCheck;
 import eu.wohlben.qits.systemrunner.protocol.LoginPresence;
+import eu.wohlben.qits.systemrunner.protocol.NodeMirror;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerAck;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerProtocol;
 import eu.wohlben.qits.workspacedaemon.protocol.WorkspaceImage;
@@ -109,6 +110,7 @@ class TargetRunnerSocketTest {
           extension.probeImage(),
           "no lease names an image and none is configured, so the pinned workspace image wins");
       assertEquals("mirror.qits.wohlben.eu/hub", extension.registryMirrors().get("docker.io"));
+      assertEquals(NodeMirror.OFF, extension.nodeMirror(), "gitMirror is off: {git: false}");
       Target row = TargetRows.reloadTarget(target);
       assertEquals(4, row.slotsTotal);
       assertEquals("qits-system-runner-dot-claude-lab", row.credentialVolume);
@@ -160,6 +162,67 @@ class TargetRunnerSocketTest {
           .statusCode(200)
           .body("slotsTotal", equalTo(3));
       runner.await(Ack.class, a -> a.slots() == 3);
+    }
+  }
+
+  @Test
+  void aGitMirrorPatchAcksTheServingRunnerWithItsNodeMirrorOnAndOff() throws Exception {
+    // qits-3003: no reinstall; the serving connection is acked again with the option.
+    IdpStub.reset();
+    try (FakeTargetRunner runner = greetedRunner()) {
+      String operator = ContractBearers.bearer("an-operator", "qits:admin");
+      given()
+          .header("Authorization", operator)
+          .contentType("application/json")
+          .body("{\"gitMirror\":true}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("gitMirror", equalTo(true));
+      Target row = TargetRows.reloadTarget(target);
+      NodeMirror on =
+          SystemRunnerAck.of(runner.await(Ack.class, a -> SystemRunnerAck.of(a).nodeMirrorOrOff().git()))
+              .nodeMirror();
+      assertEquals(
+          NodeMirror.on(
+              "registry.qits.wohlben.eu/qits/qits-mirror-node:0.0.0-suite",
+              row.nodeMirrorClientId,
+              row.nodeMirrorClientSecret,
+              "https://idp.qits.wohlben.eu/idp/token",
+              "https://githost.qits.wohlben.eu/git",
+              "https://events.qits.wohlben.eu",
+              "https://projects.qits.wohlben.eu"),
+          on);
+      assertNotNull(on.clientSecret());
+      assertFalse(on.toString().contains(on.clientSecret()), "an ack's mirror never prints it");
+      given()
+          .header("Authorization", operator)
+          .contentType("application/json")
+          .body("{\"gitMirror\":false}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("gitMirror", equalTo(false));
+      runner.await(
+          Ack.class, a -> NodeMirror.OFF.equals(SystemRunnerAck.of(a).nodeMirror()));
+    }
+  }
+
+  @Test
+  void aRunnerThatDialsWithTheGitMirrorOnIsAckedWithIt() throws Exception {
+    IdpStub.reset();
+    given()
+        .header("Authorization", ContractBearers.bearer("an-operator", "qits:admin"))
+        .contentType("application/json")
+        .body("{\"gitMirror\":true}")
+        .patch("/system/api/targets/" + target)
+        .then()
+        .statusCode(200);
+    try (FakeTargetRunner runner = FakeTargetRunner.dial(base, BEARER)) {
+      runner.hello(4, "qits-system-runner-dot-claude-lab");
+      NodeMirror mirror = SystemRunnerAck.of(runner.await(Ack.class)).nodeMirror();
+      assertTrue(mirror.git(), "a quarantined target keeps its mirror: " + mirror);
+      assertEquals(TargetRows.reloadTarget(target).nodeMirrorClientId, mirror.clientId());
     }
   }
 

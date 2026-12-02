@@ -18,6 +18,7 @@ import eu.wohlben.qits.system.targets.control.Targets;
 import eu.wohlben.qits.system.targets.entity.LeaseState;
 import eu.wohlben.qits.system.targets.entity.SlotType;
 import eu.wohlben.qits.system.targets.entity.Target;
+import eu.wohlben.qits.system.targets.idp.TargetRunnerCommissioner;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerBinary;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -40,6 +41,8 @@ class TargetDoorsTest {
   @Inject ContractBearers bearers;
 
   @Inject RecordingEventBus bus;
+
+  @Inject TargetRunnerCommissioner commissioner;
 
   @TestHTTPResource("/")
   java.net.URI base;
@@ -732,6 +735,82 @@ class TargetDoorsTest {
         .then()
         .statusCode(200)
         .body("reservations.ci", equalTo(9));
+  }
+
+  @Test
+  void aGitMirrorIsCommissionedOnGivenBackOffAndItsSecretIsNeverAnswered() {
+    UUID id = UUID.randomUUID();
+    TargetRows.target(id, "lab", 4, "client-lab", false);
+    admin().get(API + "/" + id).then().statusCode(200).body("gitMirror", equalTo(false));
+    String on = patch(id, "{\"gitMirror\":true}").then().statusCode(200).extract().asString();
+    Target row = TargetRows.reloadTarget(id);
+    assertTrue(row.gitMirror);
+    assertTrue(row.nodeMirrorClientId.startsWith("target-runner-client-"), row.nodeMirrorClientId);
+    assertTrue(row.nodeMirrorClientSecret.startsWith("target-runner-s3cr3t-"));
+    assertTrue(on.contains("\"gitMirror\":true"), on);
+    for (String answer :
+        java.util.List.of(
+            on,
+            admin().get(API + "/" + id).then().statusCode(200).extract().asString(),
+            admin().get(API).then().statusCode(200).extract().asString())) {
+      assertFalse(answer.contains(row.nodeMirrorClientSecret), answer);
+      assertFalse(answer.contains(row.nodeMirrorClientId), answer);
+    }
+    assertEquals(
+        1,
+        IdpStub.requests().stream().filter("POST /idp/api/clients"::equals).count(),
+        IdpStub.requests().toString());
+    assertEquals(
+        java.util.List.of(
+            new TargetRunnerCommissioner.LiveClient(
+                row.nodeMirrorClientId, TargetRunnerCommissioner.NODE_MIRROR_KIND, id.toString())),
+        commissioner.liveClients(TargetRunnerCommissioner.NODE_MIRROR_KIND).orElseThrow());
+    // On again, and a patch that does not name it, keep the one client.
+    patch(id, "{\"gitMirror\":true}").then().statusCode(200).body("gitMirror", equalTo(true));
+    patch(id, "{\"description\":\"the lab\"}").then().statusCode(200).body("gitMirror", equalTo(true));
+    assertEquals(
+        1, IdpStub.requests().stream().filter("POST /idp/api/clients"::equals).count());
+    assertEquals(row.nodeMirrorClientId, TargetRows.reloadTarget(id).nodeMirrorClientId);
+    patch(id, "{\"gitMirror\":false}").then().statusCode(200).body("gitMirror", equalTo(false));
+    Target off = TargetRows.reloadTarget(id);
+    assertFalse(off.gitMirror);
+    assertNull(off.nodeMirrorClientId);
+    assertNull(off.nodeMirrorClientSecret);
+    assertTrue(
+        IdpStub.requests().contains("DELETE /idp/api/clients/" + row.nodeMirrorClientId),
+        IdpStub.requests().toString());
+  }
+
+  @Test
+  void aRefusedGitMirrorPatchGivesItsFreshClientBackAndKeepsNothing() {
+    UUID id = UUID.randomUUID();
+    TargetRows.target(id, "lab", 4, "client-lab", false);
+    patch(id, "{\"gitMirror\":true,\"description\":\"" + "x".repeat(1025) + "\"}")
+        .then()
+        .statusCode(400);
+    assertFalse(TargetRows.reloadTarget(id).gitMirror);
+    assertNull(TargetRows.reloadTarget(id).nodeMirrorClientId);
+    assertTrue(
+        IdpStub.requests().contains("DELETE /idp/api/clients/target-runner-client-1"),
+        IdpStub.requests().toString());
+    patch(UUID.randomUUID(), "{\"gitMirror\":true}").then().statusCode(404);
+    assertEquals(
+        1,
+        IdpStub.requests().stream().filter("POST /idp/api/clients"::equals).count(),
+        "an unknown target commissions nothing");
+  }
+
+  @Test
+  void aDeletedTargetGivesItsNodeMirrorClientBack() {
+    UUID id = UUID.randomUUID();
+    TargetRows.target(id, "lab", 4, "client-lab", false);
+    patch(id, "{\"gitMirror\":true}").then().statusCode(200);
+    String mirror = TargetRows.reloadTarget(id).nodeMirrorClientId;
+    admin().delete(API + "/" + id).then().statusCode(204);
+    assertTrue(
+        IdpStub.requests().contains("DELETE /idp/api/clients/" + mirror),
+        IdpStub.requests().toString());
+    assertTrue(IdpStub.requests().contains("DELETE /idp/api/clients/client-lab"));
   }
 
   @Test
