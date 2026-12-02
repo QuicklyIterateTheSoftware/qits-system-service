@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.jboss.logging.Logger;
 
@@ -40,6 +41,10 @@ import org.jboss.logging.Logger;
  * {@code qits:target-runner}, which opens the runner socket. Both are named by the target's id as
  * their context, which is what {@code TargetCommissionReconcile} judges them against. Neither
  * states a project claim or Git refs: a runner acts in no project and pushes nothing.
+ *
+ * <p>A third kind, {@link #NODE_MIRROR_KIND} (qits-3003), is the client of a target's node mirror,
+ * commissioned while the target's {@code gitMirror} option is on and given back when it goes off or
+ * the target is deleted; qits-idp maps it to {@code qits:agent}.
  *
  * <p><b>Authorization is HTTP Basic with this service's own idp client</b> ({@code idp:client} in
  * deployments.yml, {@code QITS_RESOURCE_IDP_CLIENT_ID}/{@code _SECRET}), a static service client,
@@ -65,6 +70,13 @@ public class TargetRunnerCommissioner {
 
   /** A target runner's one-use registration token, named by the target's id. */
   public static final String REGISTRATION_KIND = "target-runner-registration";
+
+  /**
+   * A target's node mirror's client (qits-3003), named by the target's id: {@code qits:agent} with
+   * no project claim and no Git refs, so it reads every repository, the events stream and the
+   * project listing, and pushes nothing.
+   */
+  public static final String NODE_MIRROR_KIND = "node-mirror";
 
   /** A commission that could not be made: not wired, or every attempt the window allowed failed. */
   public static class CommissionFailedException extends IllegalStateException {
@@ -115,6 +127,9 @@ public class TargetRunnerCommissioner {
 
   private final HttpClient client;
 
+  /** Target id → node mirror commissions not yet settled ({@link #nodeMirrorClient}). */
+  private final ConcurrentHashMap<String, Integer> mirrorsInFlight = new ConcurrentHashMap<>();
+
   @Inject
   public TargetRunnerCommissioner(QitsHttpClients clients) {
     this.client = clients.wrap(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build());
@@ -152,12 +167,48 @@ public class TargetRunnerCommissioner {
     String contextId = targetId.toString();
     requireEnabled(RUNNER_KIND, contextId);
     return patiently(
-        "a " + RUNNER_KIND + " client for " + contextId, () -> commissionClient(contextId));
+        "a " + RUNNER_KIND + " client for " + contextId,
+        () -> commissionClient(RUNNER_KIND, contextId));
+  }
+
+  /**
+   * The node mirror's client: kind {@link #NODE_MIRROR_KIND}, context {@code targetId}. The target
+   * counts as commissioning ({@link #commissioningNodeMirror}) from here until the caller's {@link
+   * #nodeMirrorSettled}, which it calls once the row names the client or it gave it back, so the
+   * reconcile spares a client whose row is still being written.
+   */
+  public RunnerClient nodeMirrorClient(UUID targetId) {
+    String contextId = targetId.toString();
+    requireEnabled(NODE_MIRROR_KIND, contextId);
+    mirrorsInFlight.merge(contextId, 1, Integer::sum);
+    try {
+      return patiently(
+          "a " + NODE_MIRROR_KIND + " client for " + contextId,
+          () -> commissionClient(NODE_MIRROR_KIND, contextId));
+    } catch (RuntimeException failed) {
+      nodeMirrorSettled(targetId);
+      throw failed;
+    }
+  }
+
+  /** The end of a {@link #nodeMirrorClient} the caller has written, or given back. */
+  public void nodeMirrorSettled(UUID targetId) {
+    mirrorsInFlight.computeIfPresent(targetId.toString(), (id, n) -> n > 1 ? n - 1 : null);
+  }
+
+  /** Whether a node mirror client for the target {@code contextId} names is being commissioned. */
+  public boolean commissioningNodeMirror(String contextId) {
+    return contextId != null && mirrorsInFlight.containsKey(contextId);
   }
 
   /** Give a runner's client back. One attempt; 404 is success; answers whether it is gone. */
   public boolean decommissionClient(String clientId) {
     return deleteAt(clientsUrl(), clientId, "runner client");
+  }
+
+  /** Give a node mirror's client back. One attempt; 404 is success; answers whether it is gone. */
+  public boolean decommissionNodeMirrorClient(String clientId) {
+    return deleteAt(clientsUrl(), clientId, "node mirror client");
   }
 
   /** Delete a token. One attempt; 404 is success; answers whether it is gone. */
@@ -222,8 +273,8 @@ public class TargetRunnerCommissioner {
     return new IssuedToken(tokenId, token, subject);
   }
 
-  private RunnerClient commissionClient(String contextId) {
-    Map<?, ?> answer = post(clientsUrl(), RUNNER_KIND, contextId);
+  private RunnerClient commissionClient(String kind, String contextId) {
+    Map<?, ?> answer = post(clientsUrl(), kind, contextId);
     String id = text(answer.get("clientId"));
     String secret = text(answer.get("secret"));
     if (blank(id) || blank(secret)) {

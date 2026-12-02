@@ -14,6 +14,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -93,6 +94,31 @@ public class Targets {
   public record SlotsSetting(Integer slots) {
     public static final SlotsSetting NONE = new SlotsSetting(null);
   }
+
+  /**
+   * A patch's node mirror option (qits-3003): on, with the {@code node-mirror} client the caller
+   * commissioned for it beforehand ({@code idp/TargetRunnerCommissioner#nodeMirrorClient}), or
+   * off. A patch that does not name {@code gitMirror} passes none. The secret never prints.
+   */
+  public record GitMirror(boolean on, String clientId, String clientSecret) {
+    public static final GitMirror OFF = new GitMirror(false, null, null);
+
+    public static GitMirror on(String clientId, String clientSecret) {
+      return new GitMirror(true, clientId, clientSecret);
+    }
+
+    @Override
+    public String toString() {
+      return "GitMirror[on=" + on + ", clientId=" + clientId + "]";
+    }
+  }
+
+  /**
+   * What a patch did beyond the row: whether the node mirror option moved, and the {@code
+   * node-mirror} clients the caller gives back after the commit — the one an option turned off
+   * held, or one commissioned for an option that was already on (a racing patch won).
+   */
+  public record Patched(Target target, boolean gitMirrorMoved, List<String> releasedMirrorClients) {}
 
   /** What a quarantine did: began it, or only changed the reason of one already standing. */
   public record Quarantine(Target target, boolean began, boolean reasonChanged) {}
@@ -326,6 +352,25 @@ public class Targets {
       Maximums maximums,
       NodeMemoryReserve reserve,
       SlotsSetting setting) {
+    return patch(id, description, reservations, maximums, reserve, setting, null).target();
+  }
+
+  /**
+   * {@link #patch(UUID, String, Reservations, Maximums, NodeMemoryReserve, SlotsSetting)} and the
+   * node mirror option (qits-3003): null leaves it. Turning it on keeps the client {@code
+   * gitMirror} carries; turning it off clears the row's client and answers it in {@link
+   * Patched#releasedMirrorClients()}, as it does a client commissioned for an option already on.
+   * Never refused by itself. A moved option is announced ({@link TargetPresence#nodeMirrorChanged})
+   * after the commit, so the serving runner is acked again with it.
+   */
+  public Patched patch(
+      UUID id,
+      String description,
+      Reservations reservations,
+      Maximums maximums,
+      NodeMemoryReserve reserve,
+      SlotsSetting setting,
+      GitMirror gitMirror) {
     requireDescription(description);
     requireNodeMemoryReserve(reserve);
     requireReservations(reservations);
@@ -333,6 +378,8 @@ public class Targets {
     requireSlotsSetting(setting);
     long globalReserve = TargetAllocation.nodeMemoryReserve(config);
     boolean[] moved = {false};
+    boolean[] mirrorMoved = {false};
+    List<String> released = new ArrayList<>();
     Target patched =
         QuarkusTransaction.requiringNew()
             .call(
@@ -341,6 +388,8 @@ public class Targets {
                   if (target == null) {
                     return null;
                   }
+                  released.clear();
+                  mirrorMoved[0] = gitMirror != null && setGitMirror(target, gitMirror, released);
                   if (description != null) {
                     target.description = blankToNull(description);
                   }
@@ -393,7 +442,42 @@ public class Targets {
     if (moved[0]) {
       presence.slotsChanged(id);
     }
-    return patched;
+    if (mirrorMoved[0]) {
+      presence.nodeMirrorChanged(id);
+    }
+    return new Patched(patched, mirrorMoved[0], List.copyOf(released));
+  }
+
+  /**
+   * Sets the node mirror option on the locked row; answers whether it moved. On takes {@code
+   * wanted}'s client (one commissioned for an option already on goes to {@code released}); off
+   * clears the row's client into {@code released}. Off and on hold the invariant {@link
+   * Target#gitMirror} ⇔ {@link Target#nodeMirrorClientId} set.
+   */
+  static boolean setGitMirror(Target target, GitMirror wanted, List<String> released) {
+    if (wanted.on()) {
+      if (target.gitMirror && target.nodeMirrorClientId != null) {
+        if (wanted.clientId() != null && !wanted.clientId().equals(target.nodeMirrorClientId)) {
+          released.add(wanted.clientId());
+        }
+        return false;
+      }
+      if (wanted.clientId() == null || wanted.clientSecret() == null) {
+        throw new IllegalArgumentException("A node mirror is turned on with its client");
+      }
+      target.gitMirror = true;
+      target.nodeMirrorClientId = wanted.clientId();
+      target.nodeMirrorClientSecret = wanted.clientSecret();
+      return true;
+    }
+    if (target.nodeMirrorClientId != null) {
+      released.add(target.nodeMirrorClientId);
+    }
+    boolean was = target.gitMirror;
+    target.gitMirror = false;
+    target.nodeMirrorClientId = null;
+    target.nodeMirrorClientSecret = null;
+    return was;
   }
 
   // --- the slots total --------------------------------------------------------------------------

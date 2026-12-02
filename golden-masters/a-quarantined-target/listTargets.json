@@ -64,6 +64,7 @@
       "nodeMemoryReserveBytes": 2147483648,
       "nodeMemoryReserveSource": "GLOBAL",
       "reportedAt": null
-    }
+    },
+    "gitMirror": false
   }
 ]

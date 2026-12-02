@@ -686,6 +686,14 @@ components:
             \ the total is the smaller of this and what the target's memory holds.\
             \ Absent leaves it, an explicit null clears it, so the memory's figure\
             \ (or, with no memory, the runner's hello) is the total again"
+        gitMirror:
+          type: boolean
+          description: "Whether the target keeps a node mirror (qits-3003): a read-only\
+            \ git mirror its runner runs beside the leases, which workspaces there\
+            \ clone and fetch from instead of qits-githost. Turning it on commissions\
+            \ the mirror's client at qits-idp, turning it off gives it back; the runner\
+            \ is acked again either way and starts or stops the mirror without a reinstall.\
+            \ Absent or null leaves it"
     RegisterTargetRequest:
       type: object
       properties:
@@ -945,6 +953,11 @@ components:
           description: "The node's memory and OOM kills, as its runner last reported\
             \ them"
           type: object
+        gitMirror:
+          type: boolean
+          description: "Whether the target keeps a node mirror (qits-3003): its runner\
+            \ runs a read-only git mirror and routes its leases' git reads through\
+            \ it while it is healthy. Set by PATCH gitMirror"
     TargetAuditRow:
       type: object
       properties:
@@ -2230,7 +2243,7 @@ paths:
   /system/api/targets/{id}:
     patch:
       summary: "Change a target's description, reservations, maximums, node memory\
-        \ reserve or slots setting"
+        \ reserve, slots setting or node mirror"
       operationId: patchTarget
       parameters:
       - name: id
@@ -2262,6 +2275,12 @@ paths:
           description: "RESERVATIONS_EXCEED_TOTAL: their sum is above the target's\
             \ effective slots total as the patch leaves it; MAXIMUM_BELOW_RESERVATION:\
             \ a type's maximum is below its reservation"
+        "502":
+          description: "IDP_REFUSED: qits-idp did not commission the node mirror's\
+            \ client"
+        "503":
+          description: "COMMISSIONING_OFF: gitMirror turned on, and this service commissions\
+            \ nothing"
         "401":
           description: Not Authorized
         "403":
@@ -3259,4 +3278,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1130.192200
+  version: 2026.1201.210404

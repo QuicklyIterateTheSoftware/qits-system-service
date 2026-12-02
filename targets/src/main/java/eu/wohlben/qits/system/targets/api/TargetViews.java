@@ -219,7 +219,13 @@ public class TargetViews {
       Boolean lastHealthCheckOk,
       Instant createdAt,
       @Schema(description = "The node's memory and OOM kills, as its runner last reported them")
-          Memory memory) {}
+          Memory memory,
+      @Schema(
+              description =
+                  "Whether the target keeps a node mirror (qits-3003): its runner runs a read-only"
+                      + " git mirror and routes its leases' git reads through it while it is"
+                      + " healthy. Set by PATCH gitMirror")
+          boolean gitMirror) {}
 
   @Schema(name = "TargetRegistration")
   public record TargetRegistrationDto(
@@ -439,7 +445,8 @@ public class TargetViews {
             target.memoryPressureFullAvg300,
             allocation.nodeMemoryReserve(target),
             target.nodeMemoryReserveBytes != null ? "TARGET" : "GLOBAL",
-            target.memoryReportedAt));
+            target.memoryReportedAt),
+        target.gitMirror);
   }
 
   /** One text member of the target's recorded {@code hello} capabilities, or null. */

@@ -253,6 +253,19 @@ public class ProviderStates {
    */
   public static final String A_TARGET_WITH_A_SLOTS_SETTING = "a target with a slots setting";
 
+  /**
+   * Target {@code lab} described as {@link #A_DECLARED_TARGET} is, keeping a node mirror (qits-3003):
+   * {@code gitMirror} true, its {@code node-mirror} client commissioned. Param {@code targetId}.
+   */
+  public static final String A_TARGET_KEEPING_A_NODE_MIRROR = "a target keeping a node mirror";
+
+  /**
+   * Target {@code lab} described as {@link #A_DECLARED_TARGET} is, keeping no node mirror
+   * (qits-3003): {@code gitMirror} false, the state a {@code gitMirror: true} patch starts from.
+   * Param {@code targetId}.
+   */
+  public static final String A_TARGET_WITHOUT_A_NODE_MIRROR = "a target without a node mirror";
+
   /** {@link #A_TARGET_SIZED_BY_ITS_MEMORY}'s lease, a CI lease that ran there at 6g. */
   static final String SIZING_LEASE_ID = "00000000-0000-4000-8000-0000000000c1";
 
@@ -542,6 +555,8 @@ public class ProviderStates {
     states.put(A_TARGET_WITH_ITS_OWN_MEMORY_RESERVE, this::aTargetWithItsOwnMemoryReserve);
     states.put(A_TARGET_SIZED_BY_ITS_MEMORY, this::aTargetSizedByItsMemory);
     states.put(A_TARGET_WITH_A_SLOTS_SETTING, this::aTargetWithASlotsSetting);
+    states.put(A_TARGET_KEEPING_A_NODE_MIRROR, this::aTargetKeepingANodeMirror);
+    states.put(A_TARGET_WITHOUT_A_NODE_MIRROR, this::aDeclaredTarget);
     states.put(AN_UNREGISTERED_RUNNER, this::anUnregisteredRunner);
     states.put(A_REGISTERED_RUNNER, this::aRegisteredRunner);
     states.put(A_ROTATED_RUNNER, this::aRotatedRunner);
@@ -888,6 +903,21 @@ public class ProviderStates {
     QuarkusTransaction.requiringNew()
         .run(() -> Target.<Target>findById(id).slotsSetting = 5);
     targets().recalculateTotal(id);
+    return new Setup(Map.of("targetId", TARGET_ID));
+  }
+
+  /** {@link #aDeclaredTarget}'s row keeping a node mirror (qits-3003). */
+  private Setup aTargetKeepingANodeMirror() {
+    aDeclaredTarget();
+    UUID id = UUID.fromString(TARGET_ID);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Target target = Target.findById(id);
+              target.gitMirror = true;
+              target.nodeMirrorClientId = "contract-node-mirror-client";
+              target.nodeMirrorClientSecret = "contract-node-mirror-secret";
+            });
     return new Setup(Map.of("targetId", TARGET_ID));
   }
 

@@ -272,12 +272,23 @@ holds one 6g lease beside its 8 GiB builder (6 + 8 = 14), not two — a CI lease
 29.2). That is the builder's memory counted, which those leases' image builds were using all along
 outside their caps — not a regression.
 
+**A target may keep a node mirror** (qits-3003). The patch's `gitMirror: true` commissions a
+`node-mirror` client at qits-idp (context the target's id; qits-idp grants it `qits:agent`, no project
+claim, no Git refs) and keeps it on the row; `false` clears it and gives it back, and so does deleting
+the target. Every `ack` then carries `nodeMirror` — `{git: true, image, clientId, clientSecret,
+tokenUrl, githostUrl, eventsUrl, projectsUrl}` while the option is on and
+`qits.system.targets.node-mirror-image` is set, else `{git: false}` — and a moved option re-acks the
+serving runner at once, which starts or stops the mirror and the routing of its leases' git reads
+without a reinstall. The secret is stored because qits-idp answers it once and every ack must repeat
+it; it is in no view, log line or event. The target's `gitMirror` says whether it is on.
+`TargetCommissionReconcile` reaps a `node-mirror` client no row names.
+
     POST   /system/api/targets                       declare one; answers its install line, once
     GET    /system/api/targets[/{id}[/health]]       slots, reservations, maximums, used, login, ...
     PATCH  /system/api/targets/{id}                  description, reservations, maximums,
-                                                     nodeMemoryReserve, slots (409
+                                                     nodeMemoryReserve, slots, gitMirror (409
                                                      RESERVATIONS_EXCEED_TOTAL, MAXIMUM_BELOW_RESERVATION;
-                                                     400 SLOTS_EXCEED_MEMORY)
+                                                     400 SLOTS_EXCEED_MEMORY; 502 IDP_REFUSED)
     POST   /system/api/targets/{id}/slots/recalculate    recalculateTargetSlots: the total now
     DELETE /system/api/targets/{id}                  409 TARGET_BUSY while a lease is live; else Retire
     POST   /system/api/targets/{id}/registration-token | greenlight | healthcheck | login-check
@@ -484,7 +495,8 @@ under it — so the landing app's apex can dial the socket while a foreign page 
 The targets module's keys are `qits.system.targets.*`, defaulted in
 `targets/src/main/resources/META-INF/microprofile-config.properties`: `tenants.<app>`,
 `slot-images.{ci,workspace,desk,agent}`, `probe-image` (optional: the probe runs the newest WORKSPACE,
-else DESK, else AGENT, lease's image first), `registry-mirrors.{registry-hosts,mirror-hosts,
+else DESK, else AGENT, lease's image first), `node-mirror-image` (optional, qits-3003: the node
+mirror's full image; unset acks every target `nodeMirror` off), `registry-mirrors.{registry-hosts,mirror-hosts,
 upstreams}`, `runner-version-override`, `reconnect-grace=PT2M`, `silence-limit=PT1M` and
 `silence-check-interval=15s` (qits-2944: a runner connection silent that long is dropped),
 `commission-reconcile-interval=1h`,

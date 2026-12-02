@@ -218,6 +218,25 @@ public class Target extends PanacheEntityBase implements CausedRow {
   @Column(name = "memory_reported_at")
   public Instant memoryReportedAt;
 
+  /**
+   * Whether the target keeps a node mirror (qits-3003): its runner runs a read-only git mirror and
+   * routes its leases' git reads through it. Set by an operator (PATCH {@code gitMirror}); the
+   * runner learns it from every {@code ack}. On only while {@link #nodeMirrorClientId} is set.
+   */
+  @Column(name = "git_mirror", nullable = false)
+  public boolean gitMirror;
+
+  /** The qits-idp client commissioned for the mirror (kind {@code node-mirror}); null while off. */
+  @Column(name = "node_mirror_client_id")
+  public String nodeMirrorClientId;
+
+  /**
+   * That client's secret, which qits-idp answers once and every {@code ack} hands the runner again.
+   * Read only to build the ack: never a view, a log line or an event.
+   */
+  @Column(name = "node_mirror_client_secret")
+  public String nodeMirrorClientSecret;
+
   @Column(name = "runner_version")
   public String runnerVersion;
 

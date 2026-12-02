@@ -17,7 +17,8 @@ import java.util.Optional;
  * and reaches this platform only through its edge: {@code https://system.qits.<d>} for the install
  * script and the register door, {@code qits.system.targets.public-url} ({@code
  * wss://system.qits.<d>}) plus {@link SystemRunnerProtocol#SOCKET_PATH} for its socket, {@code
- * https://idp.qits.<d>/idp/token} for its bearer, {@code registry.qits.<d>} for its image.
+ * https://idp.qits.<d>/idp/token} for its bearer, {@code registry.qits.<d>} for its image, and the
+ * githost, events and projects bases its node mirror reads from (qits-3003).
  *
  * <p><b>A domain without a dot is no domain</b>: every method then refuses 503 {@link
  * TargetRefusal#RUNNER_PLANE_UNCONFIGURED}, which the create door, the register door and {@code
@@ -44,6 +45,21 @@ public class TargetAddresses {
 
   public String tokenUrl() {
     return "https://" + host("idp") + "/idp/token";
+  }
+
+  /** {@code https://githost.qits.<d>/git}, no trailing slash: the node mirror's upstream (qits-3003). */
+  public String githostUrl() {
+    return "https://" + host("githost") + "/git";
+  }
+
+  /** {@code https://events.qits.<d>}: where the node mirror subscribes to pushes (qits-3003). */
+  public String eventsUrl() {
+    return "https://" + host("events");
+  }
+
+  /** {@code https://projects.qits.<d>}: where the node mirror lists the repositories (qits-3003). */
+  public String projectsUrl() {
+    return "https://" + host("projects");
   }
 
   public String audience() {
