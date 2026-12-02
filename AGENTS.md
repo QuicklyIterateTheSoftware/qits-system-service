@@ -228,9 +228,16 @@ connected target to sign in on, and no target's own claude issue opens while it 
 qits-egress cannot be asked and its issue is open. `login_issue` (V17) holds one open row per
 `(subject, harness)`, its partial unique index the guard; the text is at most 280 characters and
 ends with `qits targets sign-in --target <name> --harness <harness>` whole (`LoginIssueTextTest`).
-It resolves on PRESENT (or a usable egress login), a deleted target, or a target that no longer runs
-those leases. A pass is nudged by a login change and ticks every `login-issues.sweep` (PT5M) to retry;
-nothing ticks in test mode, where `LoginIssuesTest` drives `sweep()` with `FakeLoginIssueDesk` and
+A case is confirmed before it is filed (qits-2975), since one transient ABSENT probe or one failed
+egress refresh used to file an issue that resolved itself five minutes later: the first pass that
+wants it only records a sighting, in memory, and it is filed once it still holds
+`login-issues.confirm` (PT10M) later — for a target on a probe whose `loginCheckedAt` is that much
+newer than the first sighted (a newer reading, not time passing on the same one), for qits-egress on
+a pass that much later. A pass that no longer wants the case drops the sighting; a restart only
+delays a real filing by `confirm`. It resolves unconfirmed, on the first PRESENT (or usable egress
+login), a deleted target, or a target that no longer runs those leases. A pass is nudged by a login
+change and ticks every `login-issues.sweep` (PT5M) to retry; nothing ticks in test mode, where
+`LoginIssuesTest` drives `sweep(Instant)` on pass times of its own with `FakeLoginIssueDesk` and
 `FakeEgressClaudeLogin`, and `LoginIssueDoorsTest` holds the two HTTP doors to a JDK HttpServer.
 
 **The wire is the protocol jars', never spelled here.** `TargetFrames` bolts Jackson onto

@@ -109,7 +109,13 @@ public final class FakeTargetRunner implements AutoCloseable {
   }
 
   public void loginState(LoginPresence claude, LoginPresence kimi, String volume) {
-    send(new LoginState(claude, kimi, "2026-10-23T08:00:00Z", volume));
+    loginState(claude, kimi, "2026-10-23T08:00:00Z", volume);
+  }
+
+  /** A login probe stamped {@code checkedAt}, an ISO instant (qits-2975). */
+  public void loginState(
+      LoginPresence claude, LoginPresence kimi, String checkedAt, String volume) {
+    send(new LoginState(claude, kimi, checkedAt, volume));
   }
 
   /** A sign-in moved, as the runner reports it. */

@@ -88,6 +88,11 @@ record SuiteTargetsConfig(String idpUrl, String clientId, String secret) impleme
       }
 
       @Override
+      public Duration confirm() {
+        return Duration.ofMinutes(10);
+      }
+
+      @Override
       public String projectsUrl() {
         return "";
       }

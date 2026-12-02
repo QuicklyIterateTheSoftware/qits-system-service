@@ -15,15 +15,18 @@ import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +52,18 @@ import org.jboss.logging.Logger;
  *       cannot be asked and its issue is open.
  * </ul>
  *
+ * <p><b>A case is confirmed before it is filed</b> (qits-2975). One transient reading asked the
+ * owner for a sign-in that resolved itself five minutes later: a target read ABSENT on one probe
+ * between PRESENT ones, a qits-egress refresh failed once and its next check cleared it. So the
+ * first pass that wants a case only records a sighting, and the case is filed once it still holds
+ * {@code login-issues.confirm} later: for a target, on a probe whose {@code loginCheckedAt} is at
+ * least that much newer than the one first sighted (a newer reading, not time passing on the same
+ * one; pass time when the row has no probe stamp); for qits-egress, which has no probe stamp, on a
+ * pass at least that long after the first. A pass that no longer wants the case drops its
+ * sighting, so the next one starts over. The sightings live in memory: a restart delays a real
+ * filing by {@code confirm}, no more. Resolving is not confirmed: an open issue resolves on the
+ * first reading that clears it.
+ *
  * <p><b>One issue per case</b>, {@code (subject, harness)}: {@code login_issue} (V17) holds the
  * open row and its partial unique index refuses a second. <b>It resolves itself</b> once the login
  * reads PRESENT (or qits-egress's is usable again), naming the target and the time seen, and when
@@ -59,7 +74,7 @@ import org.jboss.logging.Logger;
  * first pass at boot files what was missed. A filing whose answer was lost before its row was
  * written is filed again on the next pass — a duplicate a person can close, never a dead login
  * nobody hears of. One plain daemon thread; the nudges only wake it. Nothing runs on its own in
- * test mode: the suite drives {@link #sweep()}.
+ * test mode: the suite drives {@link #sweep(Instant)}, stepping the pass time itself.
  */
 @ApplicationScoped
 public class LoginIssues {
@@ -80,6 +95,9 @@ public class LoginIssues {
   @Inject EgressClaudeLogin egress;
 
   private final Semaphore wake = new Semaphore(0);
+
+  /** The first sighting of each case not filed yet, by {@link Case#key()}; see the class javadoc. */
+  private final Map<String, Sighting> sightings = new HashMap<>();
 
   private volatile Thread ticker;
 
@@ -129,16 +147,25 @@ public class LoginIssues {
   /** What one pass did. */
   public record Pass(int opened, int resolved) {}
 
-  /** A case that wants an issue: its key, the target it names, and the text to file. */
+  /**
+   * A case that wants an issue: its key, the target it names, the text to file, and the probe that
+   * read it ({@code probedAt}, null for qits-egress or a row without a probe stamp).
+   */
   record Case(
       String subject,
       String harness,
       UUID targetId,
       String targetName,
       String title,
-      String description) {
+      String description,
+      Instant probedAt) {
     String key() {
       return key(subject, harness);
+    }
+
+    /** The time a confirmation is measured in: the probe's, else the pass's. */
+    Instant reading(Instant pass) {
+      return probedAt == null ? pass : probedAt;
     }
 
     static String key(String subject, String harness) {
@@ -146,13 +173,22 @@ public class LoginIssues {
     }
   }
 
+  /** The reading a case was first wanted on, and the pass that saw it. */
+  private record Sighting(Instant reading, Instant pass) {}
+
+  /** One pass, now. */
+  public Pass sweep() {
+    return sweep(Instant.now());
+  }
+
   /**
-   * One pass: files the issue of every case that has none, then resolves every open one whose
-   * login is back. Each case is its own attempt, so one qits-projects refuses leaves the others to
-   * go ahead. Public so the suite drives it.
+   * One pass at {@code now}: files the issue of every confirmed case that has none, then resolves
+   * every open one whose login is back. Each case is its own attempt, so one qits-projects refuses
+   * leaves the others to go ahead. Public so the suite drives it on a time of its choosing.
    */
-  public synchronized Pass sweep() {
+  public synchronized Pass sweep(Instant now) {
     if (!config.loginIssues().enabled()) {
+      sightings.clear();
       return new Pass(0, 0);
     }
     List<String> harnesses = harnesses();
@@ -193,12 +229,42 @@ public class LoginIssues {
       }
     }
 
+    Duration confirm = config.loginIssues().confirm();
+    Map<String, Sighting> seen = new HashMap<>();
     int opened = 0;
     for (Case wants : wanted) {
-      if (!open.containsKey(wants.key()) && open(wants)) {
+      if (open.containsKey(wants.key())) {
+        continue;
+      }
+      Instant reading = wants.reading(now);
+      Sighting first = sightings.get(wants.key());
+      if (first == null) {
+        first = new Sighting(reading, now);
+      }
+      if (Duration.between(first.reading(), reading).compareTo(confirm) < 0) {
+        if (!sightings.containsKey(wants.key())) {
+          LOG.infof("%s; filing once %s", unconfirmed(wants), confirmation(wants, confirm));
+        }
+        seen.put(wants.key(), first);
+      } else if (open(wants)) {
         opened++;
+      } else {
+        seen.put(wants.key(), first); // confirmed, not filed: the next pass tries again
       }
     }
+    Set<String> wantedKeys = new HashSet<>();
+    for (Case wants : wanted) {
+      wantedKeys.add(wants.key());
+    }
+    for (Map.Entry<String, Sighting> dropped : sightings.entrySet()) {
+      if (!wantedKeys.contains(dropped.getKey())) {
+        LOG.debugf(
+            "%s no longer wants an issue, sighted %s: nothing filed",
+            dropped.getKey(), stamp(dropped.getValue().pass()));
+      }
+    }
+    sightings.clear();
+    sightings.putAll(seen);
     Map<UUID, Target> byId = new HashMap<>();
     for (Target target : targets) {
       byId.put(target.id, target);
@@ -211,6 +277,18 @@ public class LoginIssues {
       }
     }
     return new Pass(opened, resolved);
+  }
+
+  private static String unconfirmed(Case wants) {
+    return LoginIssue.EGRESS.equals(wants.subject())
+        ? "qits-egress's claude login reads dead"
+        : "Target " + wants.targetName() + " reads " + wants.harness() + " ABSENT";
+  }
+
+  private static String confirmation(Case wants, Duration confirm) {
+    return wants.probedAt() == null
+        ? "it still holds after " + confirm
+        : "a probe confirms it after " + confirm;
   }
 
   private List<String> harnesses() {
@@ -355,7 +433,8 @@ public class LoginIssues {
         target.id,
         target.name,
         "Sign " + harness + " in on target " + target.name,
-        fit(text));
+        fit(text),
+        target.loginCheckedAt);
   }
 
   static Case egressCase(Target signIn, EgressClaudeLogin.State state) {
@@ -383,7 +462,8 @@ public class LoginIssues {
         signIn.id,
         signIn.name,
         "Sign claude in again: qits-egress's login is dead",
-        fit(text));
+        fit(text),
+        null);
   }
 
   /**

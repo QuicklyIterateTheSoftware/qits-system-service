@@ -141,6 +141,13 @@ public interface TargetsConfig {
     /** How often a pass runs besides the nudges, retrying what could not be filed or resolved. */
     Duration sweep();
 
+    /**
+     * How long a case must hold before it is filed (qits-2975): a target's ABSENT on a probe at
+     * least this long after the probe that first read it, qits-egress's dead login on passes at
+     * least this far apart. One transient reading files nothing.
+     */
+    Duration confirm();
+
     /** qits-projects' API base, {@code …/projects/api}. */
     String projectsUrl();
 
