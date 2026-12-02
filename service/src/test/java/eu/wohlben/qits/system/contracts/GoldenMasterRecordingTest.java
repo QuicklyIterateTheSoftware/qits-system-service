@@ -515,6 +515,31 @@ class GoldenMasterRecordingTest {
               200,
               "{\"slots\":null}",
               Map.of()),
+          // qits-3003: the node mirror option turned on and off.
+          call(
+              ProviderStates.A_TARGET_WITHOUT_A_NODE_MIRROR,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"gitMirror\":true}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_KEEPING_A_NODE_MIRROR,
+              "getTarget",
+              "GET",
+              TARGET,
+              200,
+              null,
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_KEEPING_A_NODE_MIRROR,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"gitMirror\":false}",
+              Map.of()),
           call(
               ProviderStates.A_DECLARED_TARGET,
               "greenlightTarget",
