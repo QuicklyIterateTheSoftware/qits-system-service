@@ -59,7 +59,8 @@ uses `uuidv7()`. `UUID.randomUUID()` only for secrets, nonces or kept prefixes, 
     runner/    TargetRunnerSocket, TargetRegistry, TargetHealth, TargetDocker, TargetFrames, TargetPins,
                TargetAddresses, TargetLoginCommand, TargetInstallScript, TargetCommissionReconcile,
                SocketBearerLifetime, TargetSignIns
-    idp/       TargetRunnerCommissioner (kinds target-runner, target-runner-registration)
+    idp/       TargetRunnerCommissioner (kinds target-runner, target-runner-registration,
+               node-mirror)
     projects/  ProjectSlugs, ProjectListing, HttpProjectListing (qits-2907): the slug of the
                project a lease belongs to, which TargetLeaseChanged names as `projectId` — the
                lease's own project_id, else a qits-projects DESK lease's ownerRef; the slug read
@@ -214,6 +215,18 @@ the newest non-ENDED WORKSPACE lease's image (QUEUED counts), else the newest DE
 `qits.system.targets.probe-image` when set, else none. The runner reads it from every `ack` and
 probes at once, so `TargetRegistry.probeImageMayHaveChanged` (after every allocation pass) re-acks a
 serving connection whose ack named another image. The login commands name the image last acked.
+
+**The node mirror is an option on the row, and the ack carries it** (qits-3003). `target.git_mirror`
+(V18) is on only while `node_mirror_client_id`/`_secret` hold the `node-mirror` client
+`TargetController.gitMirror` commissioned BEFORE the patch's transaction (`Targets.patch` with a
+`GitMirror`, which answers the clients to give back after the commit: the one an off held, or one a
+racing on did not keep). A refused patch gives its fresh client back; delete gives the row's back;
+`TargetCommissionReconcile` reaps any other, sparing a target whose commission is in flight
+(`TargetRunnerCommissioner.commissioningNodeMirror`). `TargetRegistry.nodeMirror` builds the ack's
+`nodeMirror` from the row, `qits.system.targets.node-mirror-image` and `TargetAddresses`' githost,
+events, projects and token urls — off when any is missing, never off for a quarantine. A moved option
+goes to `TargetPresence.nodeMirrorChanged` after the commit: a re-ack, no estate, no pass. The secret
+is read only there; `NodeMirror.toString` and every view leave it out.
 
 **A missing or dead sign-in files its own issue** (`issues/LoginIssues`, qits-2904). The one write
 this module makes outside its own store and its runners: an ISSUE at qits-projects (`POST
