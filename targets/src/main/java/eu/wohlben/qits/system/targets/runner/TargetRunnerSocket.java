@@ -42,7 +42,7 @@ import org.jboss.logging.Logger;
  *
  * <p><b>The path is a literal</b>, {@link SystemRunnerProtocol#SOCKET_PATH} ({@code
  * /system/targets/socket}): a {@code @WebSocket} path does not follow {@code quarkus.rest.path}, and
- * it sits under {@code /system}, which Quinoa already leaves alone. {@link SocketBearerLifetime}
+ * it sits under {@code /system}. {@link SocketBearerLifetime}
  * keeps the connection past its bearer's {@code exp}. Frames run on virtual threads; an undecodable
  * one is dropped and logged.
  */

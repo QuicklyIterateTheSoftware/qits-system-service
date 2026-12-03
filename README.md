@@ -86,10 +86,10 @@ should refuse to come up.
     system/    the domain: the docker call boundary (on qits-containers-driver), the parsers, the
                PTY subsystem
     targets/   the execution targets (qits-1481): their store, doors, allocator and runner socket
-    service/   the deployable: JAX-RS routes, the terminal WebSocket, the boot sweep, Quinoa
+    service/   the deployable: JAX-RS routes, the terminal WebSocket, the boot sweep
 
-`system/` is a library jar with no JAX-RS in it. `service/` is `<packaging>quarkus</packaging>` and
-carries the client submodule at `service/src/main/webui` (qits-system-platform-frontend).
+`system/` is a library jar with no JAX-RS in it. `service/` is `<packaging>quarkus</packaging>`. It
+serves no UI: its pages are in qits-landing-app.
 
 ## The two docker output shapes
 
@@ -514,9 +514,8 @@ instead of being granted run after run to fail),
 
     ./mvnw clean verify -Dquarkus.http.test-port=0
 
-Needs a node on PATH and `git submodule update --init` (Quinoa builds the client during
-augmentation). Port 0 is not optional on the deployment host: 8081 there is the platform's own npm
-registry. Always `clean` — incremental compilation leaves stale generated classes behind.
+Needs no node and no submodule. Port 0 is not optional on the deployment host: 8081 there is the
+platform's own npm registry. Always `clean` — incremental compilation leaves stale generated classes behind.
 
 Add `-DskipITs=false` to run `PackagedSurfaceIT` against the fast-jar, and `-Dnative` to build the
 binary and run the same IT against it. The native build is the only thing that proves the FFM

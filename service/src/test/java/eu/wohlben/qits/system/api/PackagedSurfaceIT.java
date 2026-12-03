@@ -41,10 +41,7 @@ import org.junit.jupiter.api.Test;
  *       {@code --initialize-at-run-time} for the class. Neither is exercised by any JVM test — the
  *       binary either fails to build or throws {@code MissingForeignRegistrationError} on the first
  *       terminal. The round trip below is the only place that is proved. It also proves {@code
- *       setsid} is really in the runtime image, which nothing else does either;
- *   <li><b>the client is served, and does not swallow the API.</b> Quinoa is disabled by default in
- *       test mode, so no {@code @QuarkusTest} builds or serves the SPA and every assertion about
- *       {@code /} would pass against a process with no client in it.
+ *       setsid} is really in the runtime image, which nothing else does either.
  * </ul>
  *
  * <p><b>This is also a place the identity contract is real.</b> A {@code @QuarkusTest} names its
@@ -59,14 +56,6 @@ import org.junit.jupiter.api.Test;
 @QuarkusIntegrationTest
 @TestProfile(PackagedSurfaceIT.PackagedWithIdp.class)
 public class PackagedSurfaceIT {
-
-  /**
-   * The one string that identifies a response as the CLIENT's index.html rather than anything else
-   * this process serves. It also has to agree with {@code quarkus.quinoa.ui-root-path} here and
-   * with {@code baseHref} in qits-platform-spa-system's angular.json, so the probes below double as
-   * the check that all three still do.
-   */
-  private static final String BASE_HREF = "<base href=\"/\">";
 
   private static final String CONTAINER = "dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m";
 
@@ -157,19 +146,12 @@ public class PackagedSurfaceIT {
     asAdmin().when().get("/system/api/swarm/nodes").then().statusCode(200);
     asAdmin().when().get("/system/api/nodes/local/containers").then().statusCode(200);
 
-    // The edge path-routes verbatim, so there is no unprefixed form to fall back to. The client sits
-    // at the root now, so an unprefixed path is inside the SPA fallback's reach and comes back as
-    // the page rather than as a 404 — which is right: /api belongs to no machine surface here.
-    asAdmin()
-        .when()
-        .get("/api/overview")
-        .then()
-        .statusCode(200)
-        .body(Matchers.containsString(BASE_HREF));
+    // The edge path-routes verbatim, so there is no unprefixed form to fall back to.
+    asAdmin().when().get("/api/overview").then().statusCode(404);
 
     String body =
         asAdmin().when().get("/system/api/nope").then().statusCode(404).extract().asString();
-    assertFalse(body.contains(BASE_HREF), "a mistyped path must not answer with the page: " + body);
+    assertFalse(body.contains("\"services\""), "a mistyped path must not answer with data: " + body);
   }
 
   /**
@@ -265,97 +247,37 @@ public class PackagedSurfaceIT {
     }
   }
 
-  /**
-   * The client is mounted, and its {@code <base href>} agrees with where it is mounted. The two are
-   * configured in different repositories — {@code quarkus.quinoa.ui-root-path} here, {@code
-   * baseHref} in qits-platform-spa-system's angular.json — and a disagreement serves a page that
-   * loads and then fetches its own JavaScript from a path that 404s. Nothing on this side notices,
-   * which is why the string is asserted rather than the status alone.
-   *
-   * <p><b>It answers anonymously, and that is not a hole in "no anonymous surface".</b> That rule
-   * is about this service's DATA: every route is {@code @RolesAllowed} and the test above pins a
-   * 401. What is served here is a static bundle with no configuration in it.
-   */
-  @Test
-  public void theClientIsServedAtTheRootWithABaseHrefThatMatches() {
-    given()
-        .when()
-        .get("/")
-        .then()
-        .statusCode(200)
-        .contentType(ContentType.HTML)
-        .body(Matchers.containsString(BASE_HREF));
-  }
-
-  /**
-   * A deep link is the SPA fallback doing its job: {@code /swarm/nodes/local/containers} has no
-   * file behind it, and {@code enable-spa-routing} is what makes a reload or a pasted link reach
-   * the Angular router instead of a 404. An operator shares exactly these addresses.
-   */
-  @Test
-  public void aDeepLinkFallsBackToTheClientSoTheAngularRouterOwnsIt() {
-    given()
-        .when()
-        .get("/swarm/nodes/local/containers")
-        .then()
-        .statusCode(200)
-        .contentType(ContentType.HTML)
-        .body(Matchers.containsString(BASE_HREF));
-  }
-
-  /**
-   * THE HALF THAT COSTS SOMETHING IF IT IS WRONG. The SPA fallback is a late-order catch-all over
-   * the WHOLE root now, so any path that matches no route is rerouted to index.html and answers
-   * {@code 200 text/html} — unless {@code quarkus.quinoa.ignored-path-prefixes} claims it first. Its
-   * one entry, {@code /system}, covers both machine prefixes: matching is by path segment.
-   *
-   * <p>The stake is the client's own polling: {@code GET /system/api/terminals} while a session
-   * runs, which would hand a JSON parser an HTML document.
-   *
-   * <p>What is asserted is the status and the absence of the client's page — not the absence of
-   * HTML. An ignored path falls to Quarkus' own not-found handler, which answers {@code 404
-   * text/html}: a correct refusal wearing a browser's content type.
-   */
+  /** A path that matches no route answers 404, so a JSON parser never gets a page. */
   @Test
   public void aMistypedMachinePathIs404AndNeverThePage() {
     asAdmin()
         .when()
         .get("/system/api/nope")
         .then()
-        .statusCode(404)
-        .body(Matchers.not(Matchers.containsString(BASE_HREF)));
+        .statusCode(404);
 
     given()
         .when()
         .get("/system/q/nope")
         .then()
-        .statusCode(404)
-        .body(Matchers.not(Matchers.containsString(BASE_HREF)));
+        .statusCode(404);
   }
 
-  /**
-   * THE BARE SEGMENT IS A MACHINE PATH AND ANSWERS LIKE ONE. {@code /system} is claimed by {@code
-   * ignored-path-prefixes}, so it never becomes the page; it belongs to no route either, so it is a
-   * 404. The old trailing-slash wart went with the move to the root — {@code /} is the client now,
-   * and there is no bare segment left for a reader to mistype.
-   */
+  /** THE BARE SEGMENT IS A MACHINE PATH AND ANSWERS LIKE ONE: it belongs to no route, so 404. */
   @Test
   public void theBareSegmentIsAMachinePathAndIsA404NeverThePage() {
     given()
         .when()
         .get("/system")
         .then()
-        .statusCode(404)
-        .body(Matchers.not(Matchers.containsString(BASE_HREF)));
+        .statusCode(404);
 
-    // The old client address, which nothing serves any more. It is claimed by the same entry, so a
-    // stale bookmark gets a 404 rather than a page that would then fetch its assets from /.
+    // The old client address, which nothing serves any more.
     given()
         .when()
         .get("/system/")
         .then()
-        .statusCode(404)
-        .body(Matchers.not(Matchers.containsString(BASE_HREF)));
+        .statusCode(404);
   }
 
   @Test

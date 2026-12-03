@@ -33,8 +33,8 @@ default), which answers 401 without the commissioned client; the image build sup
 `.qits-maven-settings.xml`, which mirrors the exact repository id `qits-maven` — an exact id match
 is what gets past Maven's `external:http:*` blocker.
 
-**The gate is `./mvnw clean verify -Dquarkus.http.test-port=0`**, and it needs BOTH a node on PATH
-and `git submodule update --init`. Always `clean`. Port 0 is not optional on the deployment host.
+**The gate is `./mvnw clean verify -Dquarkus.http.test-port=0`**. It needs no node and no
+submodule. Always `clean`. Port 0 is not optional on the deployment host.
 
 ## The targets module (qits-1481)
 
@@ -398,10 +398,6 @@ exception mapper, so two routes failing for the same reason cannot answer differ
 hand. `TerminalView` builds `socketPath` from the same constant so the client never spells it twice.
 The target runner socket is the protocol jar's `SystemRunnerProtocol.SOCKET_PATH`,
 `/system/targets/socket`, which `TargetAddresses` hands a runner from the same constant.
-
-**Add a literal route under `/system`, add its prefix to `quarkus.quinoa.ignored-path-prefixes` in
-the same commit.** Without an entry the SPA fallback answers the page with 200 text/html, and a
-JSON parser gets an HTML document.
 
 ## Tests
 
