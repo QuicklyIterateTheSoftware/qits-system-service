@@ -119,7 +119,7 @@
              to. One version for both: they are released together from qits-runner-javalib. -->
         <qits.eventstream.version>2026.1201.111110</qits.eventstream.version>
         <qits.db-core.version>2026.1107.191249</qits.db-core.version>
-        <qits.runner.version>2026.1202.101451</qits.runner.version>
+        <qits.runner.version>2026.1203.183236</qits.runner.version>
         <!-- The qits-system-runner's own frames (qits-1481): SystemRunnerProtocol, SystemRunnerCodec
              and SystemRunnerBinary, whose VERSION is the runner image every target is pinned to.
              Published by qits-system-runner-daemon. -->
