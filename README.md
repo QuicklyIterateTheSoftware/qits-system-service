@@ -306,7 +306,7 @@ failed call or a blank url adds nothing, so the ack is as before. Every
     GET    /system/api/targets/install.sh            the toolkit's InstallScript
     POST   /system/api/targets/{id}/register         operationId registerTarget; the runner's client
     POST   /system/api/leases                        operationId createLease; 201 QUEUED
-    GET    /system/api/leases[/{id}]                 listLeases / getLease; a service sees its own
+    GET    /system/api/leases[/{id}]                 listLeases / getLease; a service sees its own; no ENDED without state=ENDED
     PUT    /system/api/leases/{id}/spec              replaceLeaseSpec: a roll
     DELETE /system/api/leases/{id}[?reason=]         endLease: ENDING, then ENDED; operators end any
     DELETE /system/api/work-volumes/{workKey}        purgeWorkVolume
@@ -385,6 +385,11 @@ failed call or a blank url adds nothing, so the ack is as before. Every
   DESK and AGENT leases are left alone: their agent sessions survive an outage of any length today, and a
   FAILED lease's container is removed by the runner that comes back. A GRANTED CI lease never gets
   this far — it has no work key, so the requeue above takes it after the reconnect grace.
+- **An ENDED lease is collected after `qits.system.leases.ended-retention` (PT24H)** (qits-3035,
+  `control/LeaseRetention`, every `gc-interval`, PT1H): every owner's ENDED leases that ended
+  (else were asked for) before then are deleted, `gc-batch` (1000) per transaction. The newest
+  granted lease of each target and slot type is kept, since placement prices that type at its
+  charge. `GET /system/api/leases` lists no ENDED lease unless `state=ENDED` is asked for.
 - **`target_audit`**: who did what to a target or lease beyond its owner's doors (`TargetAuditLog`,
   its own transaction per row): actor, `qits:*` roles, target, lease, operation, outcome, detail.
 - **Docker on a target, over the runner socket** (epic qits-1621, `api/TargetDockerController`,
