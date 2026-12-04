@@ -52,6 +52,16 @@ public class TargetAddresses {
     return "https://" + host("githost") + "/git";
   }
 
+  /**
+   * {@code https://githost-go.qits.<d>/git}, no trailing slash: the Go githost's git base, the same
+   * shape as {@link #githostUrl()}. The node mirror reads from it while {@code githost-go-ci-reads}
+   * is on and pushes go to it while {@code githost-go-writes} is on ({@link GithostToggles}). Remove
+   * with the toggles (qits-3168).
+   */
+  public String githostGoUrl() {
+    return "https://" + host("githost-go") + "/git";
+  }
+
   /** {@code https://events.qits.<d>}: where the node mirror subscribes to pushes (qits-3003). */
   public String eventsUrl() {
     return "https://" + host("events");
