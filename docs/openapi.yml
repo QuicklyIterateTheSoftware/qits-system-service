@@ -1347,6 +1347,8 @@ paths:
   /system/api/leases:
     get:
       summary: "Leases, oldest first; a service sees its own"
+      description: Every state but ENDED unless state=ENDED is asked for (qits-3035);
+        an ENDED lease is collected once its retention has passed
       operationId: listLeases
       parameters:
       - name: slotType

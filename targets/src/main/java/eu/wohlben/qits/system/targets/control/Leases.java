@@ -107,7 +107,11 @@ public class Leases {
     }
   }
 
-  /** A listing's filter; null members filter nothing. {@code ownerApp} null is every owner. */
+  /**
+   * A listing's filter; null members filter nothing, except {@code state}: null is every state but
+   * ENDED (qits-3035). An ENDED lease is listed only when the caller names that state. {@code
+   * ownerApp} null is every owner.
+   */
   public record Filter(LeaseState state, SlotType slotType, UUID targetId, String ownerApp) {}
 
   // --- the owner's doors ------------------------------------------------------------------------
@@ -191,6 +195,11 @@ public class Leases {
               if (filter.state() != null) {
                 query.append(" and state = :state");
                 params.put("state", filter.state());
+              } else {
+                // Ended leases only when asked for (qits-3035): qits-ci's reconcile read every one
+                // it ever had, 23,855 rows and 193 MB, every 30 s, and filled this heap.
+                query.append(" and state <> :ended");
+                params.put("ended", LeaseState.ENDED);
               }
               if (filter.slotType() != null) {
                 query.append(" and slotType = :slotType");

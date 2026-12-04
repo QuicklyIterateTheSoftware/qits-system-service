@@ -145,7 +145,12 @@ public class LeaseController {
 
   @GET
   @RolesAllowed({SYSTEM, ADMIN, ADMIN_AGENT, DESK_ADMIN, AGENT})
-  @Operation(operationId = "listLeases", summary = "Leases, oldest first; a service sees its own")
+  @Operation(
+      operationId = "listLeases",
+      summary = "Leases, oldest first; a service sees its own",
+      description =
+          "Every state but ENDED unless state=ENDED is asked for (qits-3035); an ENDED lease is"
+              + " collected once its retention has passed")
   @APIResponse(responseCode = "200", description = "The leases the filter names")
   @APIResponse(responseCode = "400", description = "An unknown state or slotType")
   public List<TargetViews.LeaseDto> list(
