@@ -26,9 +26,14 @@ import org.jboss.logging.Logger;
  * <qits.system.toggles.url>/toggle/<slug>/boolean} with this service's own {@code qits} client
  * bearer, kept {@link #KEEP} so a flip back takes effect at once.
  *
- * <p><b>Off means today:</b> a {@code false}, a failed or slow call ({@link #TIMEOUT}) or no url
- * all read as off, and an off toggle leaves the ack exactly as it was before qits-3145. A failure is
- * logged at WARN at most once a minute.
+ * <p><b>Off means today:</b> a {@code false} or no url reads as off, and an off toggle leaves the
+ * ack exactly as it was before qits-3145.
+ *
+ * <p><b>A failed read keeps the last answer:</b> an error, a slow call ({@link #TIMEOUT}) or an
+ * answer that is not {@code true} or {@code false} keeps the slug's last known answer, so a
+ * qits-toggles outage never changes the ack and never replaces the mirror container. Only when no
+ * answer was ever read does a failure read as off. A failure is logged at WARN at most once a
+ * minute.
  *
  * <p>Temporary: remove with the toggles (qits-3168).
  */
@@ -77,9 +82,14 @@ public class GithostToggles {
       QitsHttpClients clients,
       EventStreamBearer bearer,
       @ConfigProperty(name = "qits.system.toggles.url") Optional<String> url) {
+    this(clients, () -> bearer.authorization().await().atMost(TIMEOUT), url.orElse(null));
+  }
+
+  /** Outside CDI: the consumer pact drives the real HTTP against qits-toggles' recorded answers. */
+  public GithostToggles(QitsHttpClients clients, Supplier<String> authorization, String url) {
     this.client = clients.wrap(HttpClient.newBuilder().connectTimeout(TIMEOUT).build());
-    Supplier<String> authorization = () -> bearer.authorization().await().atMost(TIMEOUT);
-    Optional<String> base = url.map(String::strip).filter(value -> !value.isEmpty());
+    Optional<String> base =
+        Optional.ofNullable(url).map(String::strip).filter(value -> !value.isEmpty());
     this.reader = base.isEmpty() ? null : slug -> http(base.get(), authorization, slug);
     this.clock = Clock.systemUTC();
   }
@@ -106,28 +116,36 @@ public class GithostToggles {
     return new State(on(CI_READS), on(WRITES));
   }
 
-  /** One toggle, kept {@link #KEEP}; off when the read fails. */
-  boolean on(String slug) {
+  /**
+   * One toggle, kept {@link #KEEP}. A failed read keeps the last known answer; off when there is
+   * none.
+   */
+  public boolean on(String slug) {
     Instant now = clock.instant();
     Kept known = kept.get(slug);
     if (known != null && now.isBefore(known.at().plus(KEEP))) {
       return known.value();
     }
+    // The last known answer, or off when none was ever read. A failure stored below keeps it, so
+    // the next failure finds the same value.
+    boolean fallback = known != null && known.value();
     boolean value;
     try {
       value = reader.read(slug);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      value = false;
+      value = fallback;
     } catch (Exception e) {
       Instant last = warnedAt;
       if (last == null || !now.isBefore(last.plus(WARN_EVERY))) {
         warnedAt = now;
         LOG.warnf(
-            "qits-toggles did not answer toggle %s, so it reads as off (today's githost): %s",
-            slug, e.toString());
+            "qits-toggles did not answer toggle %s, so it keeps %s: %s",
+            slug,
+            known == null ? "off (no answer read yet; today's githost)" : "its last answer, " + fallback,
+            e.toString());
       }
-      value = false;
+      value = fallback;
     }
     kept.put(slug, new Kept(value, now));
     return value;

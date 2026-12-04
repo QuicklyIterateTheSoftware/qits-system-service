@@ -10,7 +10,10 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** {@link GithostToggles} (qits-3145): off unless qits-toggles says true; kept a few seconds. */
+/**
+ * {@link GithostToggles} (qits-3145): off unless qits-toggles says true; kept a few seconds; a failed
+ * read keeps the last answer.
+ */
 class GithostTogglesTest {
 
   private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneOffset.UTC);
@@ -36,7 +39,7 @@ class GithostTogglesTest {
   }
 
   @Test
-  void aFailedCallIsOff() {
+  void aFailedCallWithNoAnswerYetIsOff() {
     GithostToggles toggles =
         new GithostToggles(
             slug -> {
@@ -44,6 +47,77 @@ class GithostTogglesTest {
             },
             CLOCK);
     assertEquals(GithostToggles.State.OFF, toggles.state());
+  }
+
+  @Test
+  void onThenAFailureKeepsOn() {
+    assertEquals(
+        List.of(true, true, true),
+        answersAcrossAFailure(GithostToggles.CI_READS, true, new java.io.IOException("refused")));
+  }
+
+  @Test
+  void offThenAFailureKeepsOff() {
+    assertEquals(
+        List.of(false, false, false),
+        answersAcrossAFailure(GithostToggles.CI_READS, false, new java.io.IOException("refused")));
+  }
+
+  @Test
+  void onThenABlankAnswerOrATimeoutKeepsOn() {
+    assertEquals(
+        List.of(true, true, true),
+        answersAcrossAFailure(
+            GithostToggles.WRITES, true, new IllegalStateException("GET … answered ")));
+    assertEquals(
+        List.of(true, true, true),
+        answersAcrossAFailure(
+            GithostToggles.WRITES, true, new java.net.http.HttpTimeoutException("timed out")));
+  }
+
+  /**
+   * The answers for {@code slug}: read once as {@code first}, then past {@link
+   * GithostToggles#KEEP} the read throws {@code failure} twice (past KEEP each time).
+   */
+  private static List<Boolean> answersAcrossAFailure(String slug, boolean first, Exception failure) {
+    Instant[] now = {CLOCK.instant()};
+    boolean[] failing = {false};
+    GithostToggles toggles =
+        new GithostToggles(
+            asked -> {
+              if (failing[0]) {
+                throw failure;
+              }
+              return first;
+            },
+            movingClock(now));
+    List<Boolean> answers = new ArrayList<>();
+    answers.add(toggles.on(slug));
+    failing[0] = true;
+    now[0] = now[0].plus(GithostToggles.KEEP);
+    answers.add(toggles.on(slug));
+    now[0] = now[0].plus(GithostToggles.KEEP);
+    answers.add(toggles.on(slug));
+    return answers;
+  }
+
+  private static Clock movingClock(Instant[] now) {
+    return new Clock() {
+      @Override
+      public java.time.ZoneId getZone() {
+        return ZoneOffset.UTC;
+      }
+
+      @Override
+      public Clock withZone(java.time.ZoneId zone) {
+        return this;
+      }
+
+      @Override
+      public Instant instant() {
+        return now[0];
+      }
+    };
   }
 
   @Test

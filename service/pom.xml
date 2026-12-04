@@ -256,6 +256,13 @@
             <artifactId>qits-projects-golden-masters</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- qits-toggles' recorded answers: the githost toggles the node mirror follows
+                 (qits-3142). Test scope: recordings, never code. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-toggles-golden-masters</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- ZONKY, FOR THE TARGETS MODULE'S STORE (qits-1481). Every @QuarkusTest here boots the
              `system` and `eventstream` datasources, so the suite hands both a real postgres —
              zonky spawns its binaries as a child process, no docker — through
