@@ -161,8 +161,6 @@ public class TargetRegistry implements TargetPresence {
 
   @Inject TargetAddresses addresses;
 
-  @Inject GithostToggles githostToggles;
-
   @Inject TargetsConfig config;
 
   @Inject TargetHealth health;
@@ -238,11 +236,6 @@ public class TargetRegistry implements TargetPresence {
     private volatile Instant heardAt = Instant.now();
     /** The probe image this connection's newest {@code ack} named; null for none. */
     private volatile String probeImage;
-    /**
-     * The githost toggles this connection's newest {@code ack} followed, while that ack's node
-     * mirror was on; null when it was off (qits-3145, removed with qits-3168).
-     */
-    private volatile GithostToggles.State githostToggles;
 
     Session(Target target, WebSocketConnection connection, long order) {
       this.targetId = target.id;
@@ -1038,72 +1031,7 @@ public class TargetRegistry implements TargetPresence {
             probe,
             addresses.registryMirrors(),
             nodeMirror(row));
-    Map<String, Object> extensions = extension.extensions();
-    if (extension.nodeMirror() != null && extension.nodeMirror().git()) {
-      // read at every ack, so a flip reaches the node with the next one (qits-3168 removes this)
-      GithostToggles.State toggles = githostToggles.state();
-      session.githostToggles = toggles;
-      followGithostToggles(extensions, toggles, addresses);
-    } else {
-      session.githostToggles = null;
-    }
-    return new Ack(SystemRunnerProtocol.CAPABILITY_VERSION, slots, null, extensions);
-  }
-
-  /** {@code nodeMirror.upstreamUrl}: the mirror's upstream and a further base read through it. */
-  static final String UPSTREAM_URL = "upstreamUrl";
-
-  /**
-   * The githost toggles in an on {@code nodeMirror} (qits-3145): {@value #UPSTREAM_URL} the Go
-   * githost while {@code githost-go-ci-reads} is on, so with it off the ack is byte for byte
-   * today's, and a runner before qits-3145 ignores the key it does not know. {@code pushUrl} is
-   * never sent (qits-3220): a runner that still reads it would send every push of its node's
-   * containers to the Go githost, so without it each container pushes where it points. The keys
-   * are spelled here, not through qits-system-runner-protocol's {@code NodeMirror}, until the bump
-   * brings the protocol release that knows them. Remove with the toggles (qits-3168).
-   */
-  @SuppressWarnings("unchecked")
-  static void followGithostToggles(
-      Map<String, Object> extensions, GithostToggles.State toggles, TargetAddresses addresses) {
-    if (!(extensions.get(SystemRunnerProtocol.Field.NODE_MIRROR) instanceof Map<?, ?> wire)
-        || !Boolean.TRUE.equals(wire.get(SystemRunnerProtocol.Field.GIT))) {
-      return;
-    }
-    Map<String, Object> mirror = (Map<String, Object>) wire;
-    if (toggles.ciReads()) {
-      mirror.put(UPSTREAM_URL, addresses.githostGoUrl());
-    }
-  }
-
-  /**
-   * Re-acks every serving connection whose node mirror followed other githost toggles than the ones
-   * that hold now (qits-3145), so a flip reaches each node within one check. Asks qits-toggles only
-   * when some connection has a node mirror on. Remove with the toggles (qits-3168).
-   */
-  @Scheduled(
-      every = "{qits.system.toggles.check-interval}",
-      delayed = "{qits.system.toggles.check-interval}",
-      concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
-  void githostTogglesCheck() {
-    try {
-      GithostToggles.State now = null;
-      for (UUID targetId : List.copyOf(sessions.keySet())) {
-        Session session = serving(targetId);
-        if (session == null || session.githostToggles == null) {
-          continue;
-        }
-        if (now == null) {
-          now = githostToggles.state();
-        }
-        if (!now.equals(session.githostToggles)) {
-          LOG.infof(
-              "Target %s's githost toggles are now %s; re-sending its ack", session.targetName, now);
-          reAck(session);
-        }
-      }
-    } catch (RuntimeException e) {
-      LOG.warnf("The githost toggles check did not complete: %s", e.toString());
-    }
+    return new Ack(SystemRunnerProtocol.CAPABILITY_VERSION, slots, null, extension.extensions());
   }
 
   /**
