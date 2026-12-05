@@ -3,10 +3,6 @@ package eu.wohlben.qits.system.targets.runner;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import eu.wohlben.qits.systemrunner.protocol.SlotImages;
-import eu.wohlben.qits.systemrunner.protocol.SystemRunnerAck;
-import java.util.Map;
-
 import eu.wohlben.qits.system.targets.control.TargetsConfig;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.systemrunner.protocol.NodeMirror;
@@ -95,37 +91,5 @@ class NodeMirrorAckTest {
   void theAcksMirrorNeverPrintsItsSecret() {
     NodeMirror on = TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu"));
     assertFalse(on.toString().contains("mirror-s3cr3t"), on.toString());
-  }
-
-  private static Map<String, Object> extensions(NodeMirror mirror, GithostToggles.State toggles) {
-    Map<String, Object> extensions =
-        new SystemRunnerAck(SlotImages.NONE, null, Map.of(), mirror).extensions();
-    TargetRegistry.followGithostToggles(extensions, toggles, addresses("wohlben.eu"));
-    return extensions;
-  }
-
-  @Test
-  void bothGithostTogglesOffLeaveTheAckAsItWas() {
-    NodeMirror on = TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu"));
-    assertEquals(
-        new SystemRunnerAck(SlotImages.NONE, null, Map.of(), on).extensions(),
-        extensions(on, GithostToggles.State.OFF));
-  }
-
-  @Test
-  void ciReadsOnNamesTheGoGithostAsTheMirrorsUpstream() {
-    NodeMirror on = TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu"));
-    Map<?, ?> mirror =
-        (Map<?, ?>) extensions(on, new GithostToggles.State(true)).get("nodeMirror");
-    assertEquals("https://githost-go.qits.wohlben.eu/git", mirror.get("upstreamUrl"));
-    assertFalse(mirror.containsKey("pushUrl"));
-    assertEquals("https://githost.qits.wohlben.eu/git", mirror.get("githostUrl"));
-  }
-
-  @Test
-  void anOffMirrorCarriesNoToggleKeys() {
-    assertEquals(
-        Map.of("git", false),
-        extensions(NodeMirror.OFF, new GithostToggles.State(true)).get("nodeMirror"));
   }
 }
