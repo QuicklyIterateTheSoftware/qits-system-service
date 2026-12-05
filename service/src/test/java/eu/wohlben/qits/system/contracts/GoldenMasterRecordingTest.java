@@ -685,6 +685,15 @@ class GoldenMasterRecordingTest {
                   + "\"limits\":{\"memory\":\"8g\"}}}",
               BEARER),
           call(ProviderStates.A_QUEUED_LEASE, "endLease", "DELETE", LEASE, 200, null, BEARER),
+          // qits-ci ends the RUNNING lease of a run whose daemon never dialled back (qits-1809).
+          call(
+              ProviderStates.A_RUNNING_CI_LEASE,
+              "endLease",
+              "DELETE",
+              LEASE + "?reason=never-dialled-back",
+              200,
+              null,
+              BEARER),
           call(
               ProviderStates.AN_UNUSED_WORK_VOLUME,
               "purgeWorkVolume",

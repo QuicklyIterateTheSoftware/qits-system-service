@@ -1515,6 +1515,44 @@
       ]
     },
     {
+      "name": "a running CI lease",
+      "slug": "a-running-ci-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-ci",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "query": {
+            "reason": "never-dialled-back"
+          },
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-ci-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a running desk lease",
       "slug": "a-running-desk-lease",
       "params": {
