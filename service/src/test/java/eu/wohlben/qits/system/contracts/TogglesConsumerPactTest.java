@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
  * node mirror follows, read by {@link GithostToggles}. One row per slug, each naming its slug in the
  * path, so qits-toggles' retirement run sees the toggle in use.
  *
- * <p>Status only: the shared helper binds no bare JSON boolean body, so the mock answers none, and
- * a read with no answer yet reads as off, as the recorded {@code false} does.
+ * <p>The row binds the recorded bare {@code false} by a {@code type} matcher at {@code $}
+ * (qits-3173), with the recorded JSON {@code Content-Type}.
  *
  * <p>Temporary: remove with the toggles (qits-3168).
  */
@@ -42,7 +42,8 @@ class TogglesConsumerPactTest {
 
   private static GoldenInteraction row(String slug) {
     return GoldenInteraction.of(ACK, "toggle " + slug + " is declared", "getToggleBoolean")
-        .header("Authorization", "{authorization}");
+        .header("Authorization", "{authorization}")
+        .consumes("$");
   }
 
   @Test
