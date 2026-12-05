@@ -20,9 +20,10 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
- * The two githost toggles the node mirror follows (qits-3145, epic qits-3133): {@value #CI_READS}
- * (the mirror's upstream, and reads of the Go githost's base through the mirror) and {@value
- * #WRITES} (where the routing file sends pushes). Read from qits-toggles' {@code GET
+ * The githost toggle the node mirror follows (qits-3145, epic qits-3133): {@value #CI_READS} (the
+ * mirror's upstream, and reads of the Go githost's base through the mirror). {@code
+ * githost-go-writes} is no longer read here: the node never picks a push target (qits-3220). Read
+ * from qits-toggles' {@code GET
  * <qits.system.toggles.url>/toggle/<slug>/boolean} with this service's own {@code qits} client
  * bearer, kept {@link #KEEP} so a flip back takes effect at once.
  *
@@ -43,9 +44,6 @@ public class GithostToggles {
   /** CI slot clones and fetches; the node mirror's upstream. */
   public static final String CI_READS = "githost-go-ci-reads";
 
-  /** Git pushes and every repository-changing call. */
-  public static final String WRITES = "githost-go-writes";
-
   static final Duration TIMEOUT = Duration.ofSeconds(2);
 
   static final Duration KEEP = Duration.ofSeconds(5);
@@ -54,9 +52,9 @@ public class GithostToggles {
 
   private static final Logger LOG = Logger.getLogger(GithostToggles.class);
 
-  /** Both toggles at one moment. */
-  public record State(boolean ciReads, boolean writes) {
-    public static final State OFF = new State(false, false);
+  /** The toggles at one moment. */
+  public record State(boolean ciReads) {
+    public static final State OFF = new State(false);
   }
 
   /** Reads one toggle; throws on anything but a clean answer. */
@@ -108,12 +106,12 @@ public class GithostToggles {
     }
   }
 
-  /** Both toggles now; {@link State#OFF} without a url. */
+  /** The toggles now; {@link State#OFF} without a url. */
   public State state() {
     if (reader == null) {
       return State.OFF;
     }
-    return new State(on(CI_READS), on(WRITES));
+    return new State(on(CI_READS));
   }
 
   /**

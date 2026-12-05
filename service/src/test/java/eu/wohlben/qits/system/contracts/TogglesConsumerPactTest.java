@@ -36,9 +36,7 @@ class TogglesConsumerPactTest {
 
   static final GoldenInteraction CI_READS = row(GithostToggles.CI_READS);
 
-  static final GoldenInteraction WRITES = row(GithostToggles.WRITES);
-
-  static final ConsumerPact PACT = ConsumerPact.of(CONSUMER, TOGGLES, CI_READS, WRITES);
+  static final ConsumerPact PACT = ConsumerPact.of(CONSUMER, TOGGLES, CI_READS);
 
   private static GoldenInteraction row(String slug) {
     return GoldenInteraction.of(ACK, "toggle " + slug + " is declared", "getToggleBoolean")
@@ -49,11 +47,6 @@ class TogglesConsumerPactTest {
   @Test
   void ciReadsIsReadByItsSlug() {
     read(CI_READS, GithostToggles.CI_READS);
-  }
-
-  @Test
-  void writesIsReadByItsSlug() {
-    read(WRITES, GithostToggles.WRITES);
   }
 
   private static void read(GoldenInteraction row, String slug) {
@@ -77,7 +70,7 @@ class TogglesConsumerPactTest {
 
   @Test
   void everyRowIsRecordedAndReferenced() {
-    assertEquals(List.of(CI_READS, WRITES), PACT.recorded());
+    assertEquals(List.of(CI_READS), PACT.recorded());
     PACT.assertEveryInteractionCarriesBothReferences();
   }
 }

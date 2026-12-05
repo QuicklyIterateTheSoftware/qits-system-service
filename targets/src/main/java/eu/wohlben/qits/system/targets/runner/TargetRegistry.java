@@ -1053,14 +1053,12 @@ public class TargetRegistry implements TargetPresence {
   /** {@code nodeMirror.upstreamUrl}: the mirror's upstream and a further base read through it. */
   static final String UPSTREAM_URL = "upstreamUrl";
 
-  /** {@code nodeMirror.pushUrl}: the base the routing file sends pushes to. */
-  static final String PUSH_URL = "pushUrl";
-
   /**
    * The githost toggles in an on {@code nodeMirror} (qits-3145): {@value #UPSTREAM_URL} the Go
-   * githost while {@code githost-go-ci-reads} is on, {@value #PUSH_URL} the Go githost while {@code
-   * githost-go-writes} is on. Each key only while its toggle is on, so with both off the ack is
-   * byte for byte today's, and a runner before qits-3145 ignores the keys it does not know. The keys
+   * githost while {@code githost-go-ci-reads} is on, so with it off the ack is byte for byte
+   * today's, and a runner before qits-3145 ignores the key it does not know. {@code pushUrl} is
+   * never sent (qits-3220): a runner that still reads it would send every push of its node's
+   * containers to the Go githost, so without it each container pushes where it points. The keys
    * are spelled here, not through qits-system-runner-protocol's {@code NodeMirror}, until the bump
    * brings the protocol release that knows them. Remove with the toggles (qits-3168).
    */
@@ -1074,9 +1072,6 @@ public class TargetRegistry implements TargetPresence {
     Map<String, Object> mirror = (Map<String, Object>) wire;
     if (toggles.ciReads()) {
       mirror.put(UPSTREAM_URL, addresses.githostGoUrl());
-    }
-    if (toggles.writes()) {
-      mirror.put(PUSH_URL, addresses.githostGoUrl());
     }
   }
 

@@ -116,25 +116,16 @@ class NodeMirrorAckTest {
   void ciReadsOnNamesTheGoGithostAsTheMirrorsUpstream() {
     NodeMirror on = TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu"));
     Map<?, ?> mirror =
-        (Map<?, ?>) extensions(on, new GithostToggles.State(true, false)).get("nodeMirror");
+        (Map<?, ?>) extensions(on, new GithostToggles.State(true)).get("nodeMirror");
     assertEquals("https://githost-go.qits.wohlben.eu/git", mirror.get("upstreamUrl"));
     assertFalse(mirror.containsKey("pushUrl"));
     assertEquals("https://githost.qits.wohlben.eu/git", mirror.get("githostUrl"));
   }
 
   @Test
-  void writesOnNamesTheGoGithostAsThePushBase() {
-    NodeMirror on = TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu"));
-    Map<?, ?> mirror =
-        (Map<?, ?>) extensions(on, new GithostToggles.State(false, true)).get("nodeMirror");
-    assertEquals("https://githost-go.qits.wohlben.eu/git", mirror.get("pushUrl"));
-    assertFalse(mirror.containsKey("upstreamUrl"));
-  }
-
-  @Test
   void anOffMirrorCarriesNoToggleKeys() {
     assertEquals(
         Map.of("git", false),
-        extensions(NodeMirror.OFF, new GithostToggles.State(true, true)).get("nodeMirror"));
+        extensions(NodeMirror.OFF, new GithostToggles.State(true)).get("nodeMirror"));
   }
 }
