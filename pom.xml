@@ -165,7 +165,7 @@
         <qits.maintenance-service-pacts-qits-system-service.version>2026.1124.31628</qits.maintenance-service-pacts-qits-system-service.version>
         <qits.projects-service-pacts-qits-system-service.version>2026.1127.2311</qits.projects-service-pacts-qits-system-service.version>
         <qits.workspaces-service-pacts-qits-system-service.version>2026.1115.230904</qits.workspaces-service-pacts-qits-system-service.version>
-        <qits.bootstrap-cli-pacts-qits-system-service.version>2026.1023.225504</qits.bootstrap-cli-pacts-qits-system-service.version>
+        <qits.bootstrap-cli-pacts-qits-system-service.version>2026.1205.160033</qits.bootstrap-cli-pacts-qits-system-service.version>
         <qits.network-access-service-pacts-qits-system-service.version>2026.1110.181120</qits.network-access-service-pacts-qits-system-service.version>
         <qits.agents-service-pacts-qits-system-service.version>2026.1125.234246</qits.agents-service-pacts-qits-system-service.version>
         <qits.platform-access-monorepo-pacts-qits-system-service.version>2026.1202.83748</qits.platform-access-monorepo-pacts-qits-system-service.version>
