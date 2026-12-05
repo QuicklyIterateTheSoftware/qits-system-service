@@ -18,6 +18,7 @@ import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -112,9 +113,14 @@ public class TargetEvents {
     }
   }
 
-  /** {@link TargetOomKilled}: the target's node counter rose by {@code delta} (qits-1818). */
+  /**
+   * {@link TargetOomKilled}: the target's node counter rose by {@code delta} (qits-1818), naming
+   * each project by its slug (qits-2956). The slugs are resolved on the publisher's thread, as for
+   * a lease; a project whose slug cannot be had keeps its id.
+   */
   public void oomKilled(Targets.MemoryRecorded recorded) {
     Target target = recorded.target();
+    List<UUID> projects = recorded.projectIds();
     announce(
         new TargetOomKilled(
             target.id,
@@ -122,8 +128,23 @@ public class TargetEvents {
             target.nodeOomKills,
             target.kernelOomKills,
             recorded.delta(),
-            recorded.projectIds(),
-            Instant.now()));
+            projects.stream().map(UUID::toString).toList(),
+            Instant.now()),
+        projects.isEmpty()
+            ? UnaryOperator.identity()
+            : event -> ((TargetOomKilled) event).withProjectIds(slugsOf(projects)));
+  }
+
+  /** Each project's slug, or its id where there is none to be had (qits-2956). */
+  private List<String> slugsOf(List<UUID> projects) {
+    return projects.stream()
+        .map(
+            project -> {
+              String slug = projectSlugs.slugOf(project);
+              return slug == null ? project.toString() : slug;
+            })
+        .distinct()
+        .toList();
   }
 
   /** {@link TargetLoginChanged} for {@code target} as it is now. */

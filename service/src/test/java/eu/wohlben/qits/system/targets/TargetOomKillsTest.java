@@ -15,6 +15,7 @@ import eu.wohlben.qits.system.targets.entity.SlotType;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.system.targets.events.TargetLeaseChanged;
 import eu.wohlben.qits.system.targets.events.TargetOomKilled;
+import eu.wohlben.qits.system.targets.projects.ProjectSlugs;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
 import eu.wohlben.qits.systemrunner.protocol.LeaseReport;
 import eu.wohlben.qits.systemrunner.protocol.NodeMemory;
@@ -77,12 +78,18 @@ class TargetOomKillsTest {
 
   @Inject RecordingEventBus bus;
 
+  @Inject FakeProjectListing listing;
+
+  @Inject ProjectSlugs slugs;
+
   private UUID target;
 
   @BeforeEach
   void standUp() {
     TargetRows.clear();
     bearers.reset();
+    listing.reset();
+    slugs.reset();
     target = UUID.randomUUID();
     TargetRows.target(target, "lab", 0, CLIENT, false);
     bearers.grant(BEARER, CLIENT, "qits:target-runner");
@@ -91,6 +98,8 @@ class TargetOomKillsTest {
   @AfterEach
   void disarm() {
     bearers.reset();
+    listing.reset();
+    slugs.reset();
   }
 
   private FakeTargetRunner servingRunner() throws InterruptedException {
@@ -211,6 +220,9 @@ class TargetOomKillsTest {
   void aNodeCounterThatRoseIsAnnouncedWithTheProjectsOccupyingTheTarget() throws Exception {
     UUID first = UUID.randomUUID();
     UUID second = UUID.randomUUID();
+    // The first project is known to qits-projects and named by its slug (qits-2956); the second is
+    // not, and keeps its id rather than being left out.
+    listing.project(first.toString(), "alpha");
     lease(LeaseState.RUNNING, first);
     lease(LeaseState.GRANTED, first);
     lease(LeaseState.RUNNING, second);
@@ -234,7 +246,7 @@ class TargetOomKillsTest {
       assertEquals(3, killed.delta());
       assertNull(killed.nodeOomKills());
       assertEquals(Long.valueOf(13), killed.kernelOomKills());
-      assertEquals(Set.of(first, second), Set.copyOf(killed.projectIds()));
+      assertEquals(Set.of("alpha", second.toString()), Set.copyOf(killed.projectIds()));
       assertEquals(2, killed.projectIds().size(), "distinct: " + killed.projectIds());
       assertEquals("TargetOomKilled", killed.name());
 

@@ -430,7 +430,8 @@ failed call or a blank url adds nothing, so the ack is as before. Every
 - **Events**: `TargetLeaseChanged` on every state change, and when a lease's `oomKills` rose (with
   `oomKills`, `oomScope`; a sample without a kill publishes nothing); `TargetOomKilled` when a
   target's node counter (`nodeOomKills`, else `kernelOomKills`) rose — `delta`, and the `projectIds`
-  of the leases occupying it then; a first value is the baseline and a drop (a reboot) the new one;
+  of the leases occupying it then, each the project's slug (qits-2956; its id when the slug cannot be
+  had); a first value is the baseline and a drop (a reboot) the new one;
   `TargetLoginChanged` on every sign-in change, `TargetConnectionChanged` when whether a target's
   runner serves it flips (a handover publishes nothing); `TargetDeleted` (qits-2022) once `DELETE
   /targets/{id}` decommissions a target — never for a 404 delete. Owners also reconcile from `GET

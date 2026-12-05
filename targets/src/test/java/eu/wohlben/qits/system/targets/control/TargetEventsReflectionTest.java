@@ -189,7 +189,7 @@ class TargetEventsReflectionTest {
   @Test
   void targetOomKilledBindsBothWays() {
     java.util.UUID target = java.util.UUID.randomUUID();
-    java.util.UUID project = java.util.UUID.randomUUID();
+    String project = "qits";
     TargetOomKilled out =
         new TargetOomKilled(
             target,

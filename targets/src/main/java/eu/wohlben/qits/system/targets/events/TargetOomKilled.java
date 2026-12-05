@@ -15,6 +15,10 @@ import java.util.UUID;
  * baseline and publishes nothing; a counter that went down (the host rebooted) is stored as the new
  * baseline, also without an event.
  *
+ * <p>Each of {@code projectIds} is the project's SLUG (qits-2956, epic qits-2909), the logical id
+ * every event names a project by; a project whose slug cannot be had keeps its id, so a kill is
+ * never announced without the projects it may have hit.
+ *
  * <p>{@code targetName}, not {@code name}: a component named {@code name} would shadow {@link
  * QitsEvent#name()} — see {@link TargetConnectionChanged}.
  */
@@ -25,7 +29,7 @@ public record TargetOomKilled(
     Long nodeOomKills,
     Long kernelOomKills,
     long delta,
-    List<UUID> projectIds,
+    List<String> projectIds,
     Instant occurredAt)
     implements QitsEvent {
 
@@ -43,8 +47,14 @@ public record TargetOomKilled(
       Long nodeOomKills,
       Long kernelOomKills,
       long delta,
-      List<UUID> projectIds,
+      List<String> projectIds,
       Instant occurredAt) {
     this(null, targetId, targetName, nodeOomKills, kernelOomKills, delta, projectIds, occurredAt);
+  }
+
+  /** This event naming {@code projectIds} instead, its identity kept. */
+  public TargetOomKilled withProjectIds(List<String> projectIds) {
+    return new TargetOomKilled(
+        eventId, targetId, targetName, nodeOomKills, kernelOomKills, delta, projectIds, occurredAt);
   }
 }
