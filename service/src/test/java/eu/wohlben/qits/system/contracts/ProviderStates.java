@@ -284,6 +284,14 @@ public class ProviderStates {
   public static final String A_QUEUED_LEASE = "a queued lease";
 
   /**
+   * qits-ci's CI lease {@code run-1} RUNNING on target {@code lab}, its runner connected, and the
+   * bearer qits-ci calls with: the lease whose daemon never dialled back, which qits-ci ends with
+   * {@code ?reason=never-dialled-back} (qits-1809). Params {@code authorization}, {@code leaseId},
+   * {@code targetId}.
+   */
+  public static final String A_RUNNING_CI_LEASE = "a running CI lease";
+
+  /**
    * qits-workspaces' work volume {@code ws-17} on target {@code lab}, its last lease ENDED. The
    * same as {@link #AN_UNUSED_WORKSPACE_WORK_VOLUME}, kept by this name because qits-workspaces'
    * SystemContract pins it.
@@ -563,6 +571,7 @@ public class ProviderStates {
     states.put(
         A_TARGET_WITH_A_LIVE_REGISTRATION_SUBJECT, this::aTargetWithALiveRegistrationSubject);
     states.put(A_QUEUED_LEASE, this::aQueuedLease);
+    states.put(A_RUNNING_CI_LEASE, this::aRunningCiLease);
     states.put(AN_UNUSED_WORK_VOLUME, this::anUnusedWorkVolume);
     states.put(A_QUEUED_WORKSPACE_LEASE, () -> tenantLease(WORKSPACES, LeaseState.QUEUED));
     states.put(A_RUNNING_WORKSPACE_LEASE, () -> tenantLease(WORKSPACES, LeaseState.RUNNING));
@@ -986,6 +995,29 @@ public class ProviderStates {
             });
     bearers.grant(CI_BEARER, "dev-qits-ci", "qits:system");
     return new Setup(Map.of("authorization", CI_BEARER, "leaseId", LEASE_ID));
+  }
+
+  private Setup aRunningCiLease() {
+    fresh();
+    UUID target = UUID.fromString(TARGET_ID);
+    UUID id = UUID.fromString(LEASE_ID);
+    TargetRows.target(target, "lab", 6, "target-runner-client-lab", false);
+    TargetRows.lease(id, SlotType.CI, "qits-ci", "run-1", LeaseState.RUNNING, target);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Lease lease = Lease.findById(id);
+              lease.spec =
+                  "{\"env\":{\"QITS_TOKEN\":\"qits_tok_run\"},\"image\":\""
+                      + CI_IMAGE
+                      + "\",\"limits\":{\"memory\":\"4g\"},\"user\":\"1001\"}";
+              lease.specHash = "spec-hash-1";
+              lease.startedAt = TargetRows.T0;
+            });
+    bearers.grant(CI_BEARER, "dev-qits-ci", "qits:system");
+    connectRunner(6);
+    return new Setup(
+        Map.of("authorization", CI_BEARER, "leaseId", LEASE_ID, "targetId", TARGET_ID));
   }
 
   private Setup anUnusedWorkVolume() {

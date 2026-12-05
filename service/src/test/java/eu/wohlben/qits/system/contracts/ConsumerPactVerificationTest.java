@@ -321,6 +321,11 @@ class ConsumerPactVerificationTest {
     return states.params(ProviderStates.A_QUEUED_LEASE);
   }
 
+  @State(ProviderStates.A_RUNNING_CI_LEASE)
+  Map<String, String> aRunningCiLease() {
+    return states.params(ProviderStates.A_RUNNING_CI_LEASE);
+  }
+
   @State(ProviderStates.AN_UNUSED_WORK_VOLUME)
   Map<String, String> anUnusedWorkVolume() {
     return states.params(ProviderStates.AN_UNUSED_WORK_VOLUME);
