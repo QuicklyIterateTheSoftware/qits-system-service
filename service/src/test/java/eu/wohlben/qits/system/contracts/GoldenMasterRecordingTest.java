@@ -637,7 +637,7 @@ class GoldenMasterRecordingTest {
               "POST",
               RUNNER + "/register",
               200,
-              "{\"capabilities\":{\"arch\":\"amd64\",\"docker\":true}}",
+              "{\"capabilities\":{\"docker\":true,\"arch\":\"amd64\",\"os\":\"linux\",\"labels\":{}}}",
               BEARER),
           call(
               ProviderStates.AN_UNREGISTERED_RUNNER,
@@ -653,7 +653,7 @@ class GoldenMasterRecordingTest {
               "POST",
               RUNNER + "/register",
               409,
-              "{\"capabilities\":{\"arch\":\"amd64\",\"docker\":true}}",
+              "{\"capabilities\":{\"docker\":true,\"arch\":\"amd64\",\"os\":\"linux\",\"labels\":{}}}",
               BEARER),
           call(
               ProviderStates.A_REGISTERED_RUNNER,
@@ -669,7 +669,7 @@ class GoldenMasterRecordingTest {
               "POST",
               RUNNER + "/register",
               200,
-              "{\"capabilities\":{\"arch\":\"amd64\",\"docker\":true}}",
+              "{\"capabilities\":{\"docker\":true,\"arch\":\"amd64\",\"os\":\"linux\",\"labels\":{}}}",
               BEARER),
           call(ProviderStates.A_QUEUED_LEASE, "listLeases", "GET", API + "/leases", 200, null, BEARER),
           call(ProviderStates.A_QUEUED_LEASE, "getLease", "GET", LEASE, 200, null, BEARER),

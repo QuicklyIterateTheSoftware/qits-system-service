@@ -1263,8 +1263,10 @@
           },
           "body": {
             "capabilities": {
+              "docker": true,
               "arch": "amd64",
-              "docker": true
+              "os": "linux",
+              "labels": {}
             }
           },
           "status": 409,
@@ -1343,8 +1345,10 @@
           },
           "body": {
             "capabilities": {
+              "docker": true,
               "arch": "amd64",
-              "docker": true
+              "os": "linux",
+              "labels": {}
             }
           },
           "status": 200,
@@ -2657,8 +2661,10 @@
           },
           "body": {
             "capabilities": {
+              "docker": true,
               "arch": "amd64",
-              "docker": true
+              "os": "linux",
+              "labels": {}
             }
           },
           "status": 200,
