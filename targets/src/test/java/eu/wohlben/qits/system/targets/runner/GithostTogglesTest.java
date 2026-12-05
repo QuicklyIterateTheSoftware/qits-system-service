@@ -29,13 +29,18 @@ class GithostTogglesTest {
   }
 
   @Test
-  void eachToggleOnIsReadOnItsOwn() {
+  void ciReadsOnIsOnAndWritesIsNotAsked() {
+    List<String> asked = new ArrayList<>();
     assertEquals(
-        new GithostToggles.State(true, false),
-        new GithostToggles(slug -> slug.equals(GithostToggles.CI_READS), CLOCK).state());
-    assertEquals(
-        new GithostToggles.State(false, true),
-        new GithostToggles(slug -> slug.equals(GithostToggles.WRITES), CLOCK).state());
+        new GithostToggles.State(true),
+        new GithostToggles(
+                slug -> {
+                  asked.add(slug);
+                  return true;
+                },
+                CLOCK)
+            .state());
+    assertEquals(List.of(GithostToggles.CI_READS), asked, "qits-3220: githost-go-writes unread");
   }
 
   @Test
@@ -68,11 +73,11 @@ class GithostTogglesTest {
     assertEquals(
         List.of(true, true, true),
         answersAcrossAFailure(
-            GithostToggles.WRITES, true, new IllegalStateException("GET … answered ")));
+            GithostToggles.CI_READS, true, new IllegalStateException("GET … answered ")));
     assertEquals(
         List.of(true, true, true),
         answersAcrossAFailure(
-            GithostToggles.WRITES, true, new java.net.http.HttpTimeoutException("timed out")));
+            GithostToggles.CI_READS, true, new java.net.http.HttpTimeoutException("timed out")));
   }
 
   /**
@@ -149,12 +154,12 @@ class GithostTogglesTest {
               return on.contains(slug);
             },
             moving);
-    assertEquals(new GithostToggles.State(true, false), toggles.state());
+    assertEquals(new GithostToggles.State(true), toggles.state());
     on.clear();
-    assertEquals(new GithostToggles.State(true, false), toggles.state(), "kept");
-    assertEquals(2, asked.size());
+    assertEquals(new GithostToggles.State(true), toggles.state(), "kept");
+    assertEquals(1, asked.size());
     now[0] = now[0].plus(GithostToggles.KEEP);
     assertEquals(GithostToggles.State.OFF, toggles.state(), "a flip back takes effect");
-    assertEquals(4, asked.size());
+    assertEquals(2, asked.size());
   }
 }

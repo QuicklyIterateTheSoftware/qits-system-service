@@ -284,9 +284,10 @@ it; it is in no view, log line or event. The target's `gitMirror` says whether i
 `TargetCommissionReconcile` reaps a `node-mirror` client no row names.
 
 **The githost toggles** (qits-3145, removed with qits-3168). While a node mirror is on, each `ack`
-reads `githost-go-ci-reads` and `githost-go-writes` from qits-toggles (`qits.system.toggles.url`, the
-`qits` client bearer, 2 s timeout, kept 5 s). `githost-go-ci-reads` on adds `nodeMirror.upstreamUrl`
-and `githost-go-writes` on adds `nodeMirror.pushUrl`, each `https://githost-go.qits.<d>/git`. Off, a
+reads `githost-go-ci-reads` from qits-toggles (`qits.system.toggles.url`, the `qits` client bearer,
+2 s timeout, kept 5 s). On, it adds `nodeMirror.upstreamUrl`, `https://githost-go.qits.<d>/git`.
+`nodeMirror.pushUrl` is never sent (qits-3220): the node never picks a push target, so each
+container pushes where it points itself. A failed read keeps the last answer. Off, a
 failed call or a blank url adds nothing, so the ack is as before. Every
 `qits.system.toggles.check-interval` (30 s) a runner whose toggles moved is acked again.
 
