@@ -216,18 +216,20 @@ the newest non-ENDED WORKSPACE lease's image (QUEUED counts), else the newest DE
 probes at once, so `TargetRegistry.probeImageMayHaveChanged` (after every allocation pass) re-acks a
 serving connection whose ack named another image. The login commands name the image last acked.
 
-**The node mirror is two options on the row, and the ack carries them** (qits-3003, qits-3004).
-`target.git_mirror` (V18) and `target.artifacts_mirror` (V20) are on only while
-`node_mirror_client_id`/`_secret` hold the ONE `node-mirror` client both share, which
-`TargetController.mirrorOptions` commissions BEFORE the patch's transaction when the first option
-turns on (`Targets.patch` with a `MirrorOptions`; `Targets.setMirrors` keeps the client while either
-is on and answers the clients to give back after the commit: the one the row held when both ended
-off, or one a racing on did not keep). A refused patch gives its fresh client back; delete gives the row's back;
+**The node mirror is three options on the row, and the ack carries them** (qits-3003, qits-3004,
+qits-3005). `target.git_mirror` (V18), `target.artifacts_mirror` (V20) and `target.image_mirror`
+(V21) are on only while `node_mirror_client_id`/`_secret` hold the ONE `node-mirror` client all
+share, which `TargetController.mirrorOptions` commissions BEFORE the patch's transaction when the
+first option turns on (`Targets.patch` with a `MirrorOptions`; `Targets.setMirrors` keeps the client
+while any is on and answers the clients to give back after the commit: the one the row held when all
+ended off, or one a racing on did not keep). A refused patch gives its fresh client back; delete gives the row's back;
 `TargetCommissionReconcile` reaps any other, sparing a target whose commission is in flight
 (`TargetRunnerCommissioner.commissioningNodeMirror`). `TargetRegistry.nodeMirror` builds the ack's
 `nodeMirror` from the row, the image and `TargetAddresses`' githost, events, projects and token urls,
-plus the registry and mirror urls while artifacts is on — off when both options, the client or the
-public domain is missing, never off for a quarantine. The
+plus the registry url while artifacts or images is on (shared), the mirror url while artifacts is
+and the image mirror url while images is — off when every option, the client or the public domain is
+missing, never off for a quarantine. Each option has its own reset generation (V19 git, V20
+artifacts, V21 images) and `Targets.NODE_MIRRORS` is the list a reset accepts. The
 image is `qits.system.targets.node-mirror-image` when a deployment overrides it, else the registry's
 `qits/qits-mirror-node` at `MirrorNodeImage.VERSION` from the pinned qits-mirror-node-image jar
 (qits-3010), which the maintenance bump moves. A moved option

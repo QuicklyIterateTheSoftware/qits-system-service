@@ -66,6 +66,7 @@
   },
   "gitMirror": false,
   "artifactsMirror": false,
+  "imageMirror": false,
   "mirrorResets": {
     "git": {
       "generation": 0,
@@ -74,6 +75,10 @@
     "artifacts": {
       "generation": 1,
       "requestedAt": "2026-01-01T00:00:00Z"
+    },
+    "images": {
+      "generation": 0,
+      "requestedAt": null
     }
   }
 }

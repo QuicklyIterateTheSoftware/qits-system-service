@@ -112,9 +112,9 @@ public class TargetCommissionReconcile {
 
   /**
    * A {@code node-mirror} client (qits-3003) belongs to the target its {@code contextId} names, and
-   * is decommissioned when that row is gone or names another (or none: both options, git and
-   * artifacts since qits-3004, are off — the row holds it while either is on); a target whose
-   * mirror client is being commissioned right now spares every one of its own.
+   * is decommissioned when that row is gone or names another (or none: every option, git, artifacts
+   * since qits-3004 and images since qits-3005, is off — the row holds it while any is on); a
+   * target whose mirror client is being commissioned right now spares every one of its own.
    */
   int reapNodeMirrorClients() {
     Optional<List<TargetRunnerCommissioner.LiveClient>> live =

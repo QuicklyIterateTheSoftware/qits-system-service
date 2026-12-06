@@ -43,9 +43,9 @@ import org.jboss.logging.Logger;
  * states a project claim or Git refs: a runner acts in no project and pushes nothing.
  *
  * <p>A third kind, {@link #NODE_MIRROR_KIND} (qits-3003), is the client of a target's node mirror,
- * commissioned while the target's {@code gitMirror} or {@code artifactsMirror} (qits-3004) option
- * is on and given back when both are off or the target is deleted; one client serves both, and
- * qits-idp maps it to {@code qits:agent}.
+ * commissioned while the target's {@code gitMirror}, {@code artifactsMirror} (qits-3004) or {@code
+ * imageMirror} (qits-3005) option is on and given back when all are off or the target is deleted;
+ * one client serves every option, and qits-idp maps it to {@code qits:agent}.
  *
  * <p><b>Authorization is HTTP Basic with this service's own idp client</b> ({@code idp:client} in
  * deployments.yml, {@code QITS_RESOURCE_IDP_CLIENT_ID}/{@code _SECRET}), a static service client,

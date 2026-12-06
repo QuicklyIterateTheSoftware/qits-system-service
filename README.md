@@ -300,6 +300,20 @@ and `mirrorUrl` are left out while artifacts is off, so a git-only object keeps 
 artifacts-only target is `{git: false, artifacts: true, …}`. A moved option re-acks the serving runner,
 logged with who set it. The target's `artifactsMirror` says whether it is on.
 
+**A node mirror can cache container images too** (qits-3005). The patch's `imageMirror: true` has the
+same mirror container keep a pull-through cache of qits-artifacts' registry and qits-mirror's image
+mirror, which the node's builder (buildkitd) lists first among its registry mirrors while it is on,
+the current entries kept as fallback (V21, `target.image_mirror`). Only reads go through it: image
+pushes still go straight to the registry. The lease images dockerd already caches on the node are
+left alone. It shares the ONE `node-mirror` client with the other two: the first option on commissions
+it, the row keeps it while any is on, and it is given back only when all three are off (or the target
+is deleted). The `ack`'s `nodeMirror` then carries `images: true` and `imageMirrorUrl`
+(`https://mirror.qits.<domain>`), and `registryUrl` is shared: it is sent while artifacts OR images is
+on. `images` and `imageMirrorUrl` are left out while images is off, so every object before them keeps
+its spelling; an images-only target is `{git: false, images: true, …, registryUrl, imageMirrorUrl}`.
+A moved option re-acks the serving runner, logged with who set it. The target's `imageMirror` says
+whether it is on.
+
 **A node mirror cache can be reset on demand** (qits-3021). Turning the option off never deletes the
 mirror's cache (its state volume on the node); `POST /system/api/targets/{id}/node-mirror/reset`
 with `{"mirror": "git"}` does, whether the option is on or off — to free the disk after turning it
@@ -316,20 +330,23 @@ the option on starts the mirror again from a fresh clone; the routing volume sta
 (qits-3004) resets the artifacts cache the same way: `node_mirror_artifacts_reset_generation` (V20,
 with `node_mirror_artifacts_reset_at`), `nodeMirrorResets.artifacts` in every ack while it is above 0
 (`git` then rides along at its own generation, 0 included), `mirrorResets.artifacts` in the view; the
-runner drops the mirror container and its artifacts volume. `UNKNOWN_MIRROR` names both options.
-The image option (qits-3005) adds its own when it lands. `qits targets reset-mirror` asks it from
-the CLI.
+runner drops the mirror container and its artifacts volume. `{"mirror": "images"}` (qits-3005)
+resets the image cache likewise: `node_mirror_images_reset_generation` (V21, with
+`node_mirror_images_reset_at`), `nodeMirrorResets.images` in every ack while it is above 0,
+`mirrorResets.images` in the view; the runner drops the mirror container and its images volume
+only. Each option's generation is its own: a reset of one never moves another's. `UNKNOWN_MIRROR`
+names all three options. `qits targets reset-mirror` asks it from the CLI.
 
     POST   /system/api/targets                       declare one; answers its install line, once
     GET    /system/api/targets[/{id}[/health]]       slots, reservations, maximums, used, login, ...
     PATCH  /system/api/targets/{id}                  description, reservations, maximums,
                                                      nodeMemoryReserve, slots, gitMirror,
-                                                     artifactsMirror (409
+                                                     artifactsMirror, imageMirror (409
                                                      RESERVATIONS_EXCEED_TOTAL, MAXIMUM_BELOW_RESERVATION;
                                                      400 SLOTS_EXCEED_MEMORY; 502 IDP_REFUSED)
-    POST   /system/api/targets/{id}/node-mirror/reset    resetTargetNodeMirror {mirror: git|artifacts}: 202,
-                                                     the runner drops the cache at its next ack
-                                                     (400 UNKNOWN_MIRROR)
+    POST   /system/api/targets/{id}/node-mirror/reset    resetTargetNodeMirror {mirror: git|artifacts|images}:
+                                                     202, the runner drops the cache at its next
+                                                     ack (400 UNKNOWN_MIRROR)
     POST   /system/api/targets/{id}/slots/recalculate    recalculateTargetSlots: the total now
     DELETE /system/api/targets/{id}                  409 TARGET_BUSY while a lease is live; else Retire
     POST   /system/api/targets/{id}/registration-token | greenlight | healthcheck | login-check

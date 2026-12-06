@@ -437,16 +437,46 @@ class TargetDoorsTest {
   }
 
   @Test
-  void anUnknownMirrorIsRefusedNamingBothThereAre() {
+  void theResetDoorRaisesTheImagesGenerationApartFromTheOthers() {
+    UUID id = workstation();
+    admin()
+        .get(API + "/" + id)
+        .then()
+        .statusCode(200)
+        .body("imageMirror", equalTo(false))
+        .body("mirrorResets.images.generation", equalTo(0))
+        .body("mirrorResets.images.requestedAt", nullValue());
+    reset(id, "{\"mirror\":\"images\"}")
+        .then()
+        .statusCode(202)
+        .body("imageMirror", equalTo(false))
+        .body("mirrorResets.images.generation", equalTo(1))
+        .body("mirrorResets.images.requestedAt", notNullValue())
+        .body("mirrorResets.git.generation", equalTo(0))
+        .body("mirrorResets.artifacts.generation", equalTo(0));
+    Target row = targets.get(id);
+    assertEquals(1L, row.nodeMirrorImagesResetGeneration);
+    assertNotNull(row.nodeMirrorImagesResetAt);
+    assertFalse(row.imageMirror, "a reset never moves the option");
+    // A git reset leaves the images generation alone.
+    reset(id, "{\"mirror\":\"git\"}").then().statusCode(202).body("mirrorResets.git.generation", equalTo(1));
+    row = targets.get(id);
+    assertEquals(1L, row.nodeMirrorImagesResetGeneration, "the image cache's is its own");
+    assertEquals(0L, row.nodeMirrorArtifactsResetGeneration);
+  }
+
+  @Test
+  void anUnknownMirrorIsRefusedNamingEveryOneThereIs() {
     UUID id = workstation();
     reset(id, "{\"mirror\":\"image\"}")
         .then()
         .statusCode(400)
         .body("code", equalTo("UNKNOWN_MIRROR"))
-        .body("message", containsString("git, artifacts"));
+        .body("message", containsString("git, artifacts, images"));
     Target row = targets.get(id);
     assertEquals(0L, row.nodeMirrorGitResetGeneration);
     assertEquals(0L, row.nodeMirrorArtifactsResetGeneration);
+    assertEquals(0L, row.nodeMirrorImagesResetGeneration);
   }
 
   // --- the slots total: setting, memory, hello (qits-2940) -------------------------------------
@@ -917,6 +947,56 @@ class TargetDoorsTest {
     patch(id, "{\"artifactsMirror\":false}").then().statusCode(200).body("artifactsMirror", equalTo(false));
     Target off = TargetRows.reloadTarget(id);
     assertFalse(off.artifactsMirror || off.gitMirror);
+    assertNull(off.nodeMirrorClientId);
+    assertNull(off.nodeMirrorClientSecret);
+    assertTrue(
+        IdpStub.requests().contains("DELETE /idp/api/clients/" + client),
+        IdpStub.requests().toString());
+  }
+
+  @Test
+  void theImageMirrorAloneCommissionsTheClientAndGivesItBackWithTheOthersOff() {
+    UUID id = UUID.randomUUID();
+    TargetRows.target(id, "lab", 4, "client-lab", false);
+    admin().get(API + "/" + id).then().statusCode(200).body("imageMirror", equalTo(false));
+    String on =
+        patch(id, "{\"imageMirror\":true}")
+            .then()
+            .statusCode(200)
+            .body("imageMirror", equalTo(true))
+            .body("gitMirror", equalTo(false))
+            .body("artifactsMirror", equalTo(false))
+            .extract()
+            .asString();
+    Target row = TargetRows.reloadTarget(id);
+    assertTrue(row.imageMirror);
+    assertTrue(row.nodeMirrorClientId.startsWith("target-runner-client-"), row.nodeMirrorClientId);
+    assertFalse(on.contains(row.nodeMirrorClientSecret), on);
+    String client = row.nodeMirrorClientId;
+    // Artifacts on beside it keeps the one client; images off while artifacts is on keeps it too.
+    patch(id, "{\"artifactsMirror\":true}")
+        .then()
+        .statusCode(200)
+        .body("artifactsMirror", equalTo(true))
+        .body("imageMirror", equalTo(true));
+    patch(id, "{\"imageMirror\":false}")
+        .then()
+        .statusCode(200)
+        .body("imageMirror", equalTo(false))
+        .body("artifactsMirror", equalTo(true));
+    assertEquals(client, TargetRows.reloadTarget(id).nodeMirrorClientId);
+    assertFalse(IdpStub.requests().contains("DELETE /idp/api/clients/" + client));
+    assertEquals(
+        1, IdpStub.requests().stream().filter("POST /idp/api/clients"::equals).count());
+    // Images on again, then images and artifacts off together: the client goes back.
+    patch(id, "{\"imageMirror\":true}").then().statusCode(200).body("imageMirror", equalTo(true));
+    patch(id, "{\"imageMirror\":false,\"artifactsMirror\":false}")
+        .then()
+        .statusCode(200)
+        .body("imageMirror", equalTo(false))
+        .body("artifactsMirror", equalTo(false));
+    Target off = TargetRows.reloadTarget(id);
+    assertFalse(off.imageMirror || off.artifactsMirror || off.gitMirror);
     assertNull(off.nodeMirrorClientId);
     assertNull(off.nodeMirrorClientSecret);
     assertTrue(

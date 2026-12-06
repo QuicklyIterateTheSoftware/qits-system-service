@@ -236,7 +236,15 @@ public class TargetViews {
           boolean artifactsMirror,
       @Schema(
               description =
-                  "Each node mirror option's reset (qits-3021), by option: git, artifacts. Asked by POST"
+                  "Whether the target's node mirror caches container images (qits-3005): the same"
+                      + " mirror keeps a pull-through cache of qits-artifacts' registry and"
+                      + " qits-mirror's image mirror, and the node's builder pulls through it first"
+                      + " (reads only; pushes still go to the registry). Set by PATCH imageMirror")
+          boolean imageMirror,
+      @Schema(
+              description =
+                  "Each node mirror option's reset (qits-3021), by option: git, artifacts, images."
+                      + " Asked by POST"
                       + " /system/api/targets/{id}/node-mirror/reset, applied by the runner at its"
                       + " next ack; the runner's nodeMirror health check reports the generation it"
                       + " applied")
@@ -472,10 +480,14 @@ public class TargetViews {
             target.memoryReportedAt),
         target.gitMirror,
         target.artifactsMirror,
+        target.imageMirror,
         mirrorResets(target));
   }
 
-  /** The view's {@code mirrorResets}: git, then artifacts (qits-3004), in that order. */
+  /**
+   * The view's {@code mirrorResets}: git, then artifacts (qits-3004), then images (qits-3005), in
+   * that order.
+   */
   private static Map<String, MirrorReset> mirrorResets(Target target) {
     Map<String, MirrorReset> resets = new LinkedHashMap<>();
     resets.put(
@@ -485,6 +497,9 @@ public class TargetViews {
         Targets.NODE_MIRROR_ARTIFACTS,
         new MirrorReset(
             target.nodeMirrorArtifactsResetGeneration, target.nodeMirrorArtifactsResetAt));
+    resets.put(
+        Targets.NODE_MIRROR_IMAGES,
+        new MirrorReset(target.nodeMirrorImagesResetGeneration, target.nodeMirrorImagesResetAt));
     return resets;
   }
 

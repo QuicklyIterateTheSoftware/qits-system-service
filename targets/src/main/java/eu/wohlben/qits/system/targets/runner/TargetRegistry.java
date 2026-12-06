@@ -1039,22 +1039,28 @@ public class TargetRegistry implements TargetPresence {
 
   /**
    * The {@code nodeMirrorResets} an ack carries (qits-3021): the row's generation per option (git,
-   * and artifacts since qits-3004), or null — the key left out — while no reset of either was ever
-   * asked, so the ack is spelled as before.
+   * artifacts since qits-3004, images since qits-3005), or null — the key left out — while no reset
+   * of any was ever asked, so the ack is spelled as before.
    */
   static NodeMirrorResets nodeMirrorResets(Target row) {
-    return row.nodeMirrorGitResetGeneration > 0 || row.nodeMirrorArtifactsResetGeneration > 0
+    return row.nodeMirrorGitResetGeneration > 0
+            || row.nodeMirrorArtifactsResetGeneration > 0
+            || row.nodeMirrorImagesResetGeneration > 0
         ? new NodeMirrorResets(
-            row.nodeMirrorGitResetGeneration, row.nodeMirrorArtifactsResetGeneration)
+            row.nodeMirrorGitResetGeneration,
+            row.nodeMirrorArtifactsResetGeneration,
+            row.nodeMirrorImagesResetGeneration)
         : null;
   }
 
   /**
-   * The {@code nodeMirror} an ack carries (qits-3003): with the row's options ({@code git}, and
-   * {@code artifacts} since qits-3004), the image, the row's {@code node-mirror} client and the
-   * platform's public addresses — githost, events and projects whichever option is on, and the
-   * registry and mirror only while artifacts is, so a git-only object keeps the spelling it had
-   * before — while either option is on and there is a public domain; else {@link NodeMirror#OFF}. The image is {@code
+   * The {@code nodeMirror} an ack carries (qits-3003): with the row's options ({@code git}, {@code
+   * artifacts} since qits-3004, {@code images} since qits-3005), the image, the row's {@code
+   * node-mirror} client and the platform's public addresses — githost, events and projects whichever
+   * option is on; the registry while artifacts or images is (one {@code registryUrl} both share);
+   * the mirror only while artifacts is, and the image mirror only while images is, so a git-only
+   * object keeps the spelling it had before — while any option is on and there is a public domain;
+   * else {@link NodeMirror#OFF}. The image is {@code
    * qits.system.targets.node-mirror-image} when a deployment set it (blank is unset), else the
    * pinned {@code <registry host>/qits/qits-mirror-node:}{@link MirrorNodeImage#VERSION} (qits-3010)
    * — the root pom's {@code qits.mirror-node-image.version}, moved by the maintenance bump. A quarantine does not turn it off: the mirror serves the leases that are still
@@ -1071,7 +1077,7 @@ public class TargetRegistry implements TargetPresence {
   static NodeMirror nodeMirror(
       Target row, Optional<String> configured, TargetAddresses addresses) {
     if (row == null
-        || !(row.gitMirror || row.artifactsMirror)
+        || !(row.gitMirror || row.artifactsMirror || row.imageMirror)
         || row.nodeMirrorClientId == null
         || row.nodeMirrorClientSecret == null
         || !addresses.configured()) {
@@ -1085,6 +1091,7 @@ public class TargetRegistry implements TargetPresence {
     return new NodeMirror(
         row.gitMirror,
         row.artifactsMirror,
+        row.imageMirror,
         image,
         row.nodeMirrorClientId,
         row.nodeMirrorClientSecret,
@@ -1092,8 +1099,9 @@ public class TargetRegistry implements TargetPresence {
         addresses.githostUrl(),
         addresses.eventsUrl(),
         addresses.projectsUrl(),
-        row.artifactsMirror ? addresses.registryUrl() : null,
-        row.artifactsMirror ? addresses.mirrorUrl() : null);
+        row.artifactsMirror || row.imageMirror ? addresses.registryUrl() : null,
+        row.artifactsMirror ? addresses.mirrorUrl() : null,
+        row.imageMirror ? addresses.mirrorUrl() : null);
   }
 
   private static Quarantined quarantinedFrame(String reason, Instant since) {

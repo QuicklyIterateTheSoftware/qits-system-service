@@ -282,6 +282,20 @@ public class ProviderStates {
   public static final String A_TARGET_WITHOUT_AN_ARTIFACTS_MIRROR =
       "a target without an artifacts mirror";
 
+  /**
+   * Target {@code lab} described as {@link #A_DECLARED_TARGET} is, its node mirror caching container
+   * images (qits-3005): {@code imageMirror} true, {@code gitMirror} and {@code artifactsMirror}
+   * false, its {@code node-mirror} client commissioned. Param {@code targetId}.
+   */
+  public static final String A_TARGET_KEEPING_AN_IMAGE_MIRROR = "a target keeping an image mirror";
+
+  /**
+   * Target {@code lab} described as {@link #A_DECLARED_TARGET} is, caching no container images
+   * (qits-3005): {@code imageMirror} false, the state an {@code imageMirror: true} patch starts from.
+   * Param {@code targetId}.
+   */
+  public static final String A_TARGET_WITHOUT_AN_IMAGE_MIRROR = "a target without an image mirror";
+
   /** {@link #A_TARGET_SIZED_BY_ITS_MEMORY}'s lease, a CI lease that ran there at 6g. */
   static final String SIZING_LEASE_ID = "00000000-0000-4000-8000-0000000000c1";
 
@@ -583,6 +597,8 @@ public class ProviderStates {
     states.put(A_TARGET_WITHOUT_A_NODE_MIRROR, this::aDeclaredTarget);
     states.put(A_TARGET_KEEPING_AN_ARTIFACTS_MIRROR, this::aTargetKeepingAnArtifactsMirror);
     states.put(A_TARGET_WITHOUT_AN_ARTIFACTS_MIRROR, this::aDeclaredTarget);
+    states.put(A_TARGET_KEEPING_AN_IMAGE_MIRROR, this::aTargetKeepingAnImageMirror);
+    states.put(A_TARGET_WITHOUT_AN_IMAGE_MIRROR, this::aDeclaredTarget);
     states.put(AN_UNREGISTERED_RUNNER, this::anUnregisteredRunner);
     states.put(A_REGISTERED_RUNNER, this::aRegisteredRunner);
     states.put(A_ROTATED_RUNNER, this::aRotatedRunner);
@@ -956,6 +972,20 @@ public class ProviderStates {
             () -> {
               Target target = Target.findById(id);
               target.artifactsMirror = true;
+              target.nodeMirrorClientId = "contract-node-mirror-client";
+              target.nodeMirrorClientSecret = "contract-node-mirror-secret";
+            });
+    return new Setup(Map.of("targetId", TARGET_ID));
+  }
+
+  private Setup aTargetKeepingAnImageMirror() {
+    aDeclaredTarget();
+    UUID id = UUID.fromString(TARGET_ID);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Target target = Target.findById(id);
+              target.imageMirror = true;
               target.nodeMirrorClientId = "contract-node-mirror-client";
               target.nodeMirrorClientSecret = "contract-node-mirror-secret";
             });

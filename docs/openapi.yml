@@ -702,6 +702,15 @@ components:
             \ reads through it while it is healthy. One client serves both options:\
             \ the first option on commissions it, the last one off gives it back;\
             \ the runner is acked again either way. Absent or null leaves it"
+        imageMirror:
+          type: boolean
+          description: "Whether the target's node mirror caches container images (qits-3005):\
+            \ the same mirror keeps a pull-through cache of qits-artifacts' registry\
+            \ and qits-mirror's image mirror, and the node's builder pulls through\
+            \ it first (reads only; pushes still go to the registry). One client serves\
+            \ every option: the first option on commissions it, the last one off gives\
+            \ it back; the runner is acked again either way. Absent or null leaves\
+            \ it"
     RegisterTargetRequest:
       type: object
       properties:
@@ -721,8 +730,8 @@ components:
       properties:
         mirror:
           type: string
-          description: "The node mirror option whose cache to reset: git (qits-3021)\
-            \ or artifacts (qits-3004). The image option joins them as it lands"
+          description: "The node mirror option whose cache to reset: git (qits-3021),\
+            \ artifacts (qits-3004) or images (qits-3005)"
     RotateTargetRegistrationTokenRequest:
       type: object
       properties:
@@ -979,12 +988,19 @@ components:
             \ the same mirror keeps a read-through cache of qits-artifacts' registry\
             \ and qits-mirror, and the runner routes its leases' maven, npm and go\
             \ reads through it while it is healthy. Set by PATCH artifactsMirror"
+        imageMirror:
+          type: boolean
+          description: "Whether the target's node mirror caches container images (qits-3005):\
+            \ the same mirror keeps a pull-through cache of qits-artifacts' registry\
+            \ and qits-mirror's image mirror, and the node's builder pulls through\
+            \ it first (reads only; pushes still go to the registry). Set by PATCH\
+            \ imageMirror"
         mirrorResets:
           type: object
           additionalProperties:
             $ref: "#/components/schemas/TargetMirrorReset"
           description: "Each node mirror option's reset (qits-3021), by option: git,\
-            \ artifacts. Asked by POST /system/api/targets/{id}/node-mirror/reset,\
+            \ artifacts, images. Asked by POST /system/api/targets/{id}/node-mirror/reset,\
             \ applied by the runner at its next ack; the runner's nodeMirror health\
             \ check reports the generation it applied"
     TargetAuditRow:
@@ -2321,8 +2337,8 @@ paths:
           description: "IDP_REFUSED: qits-idp did not commission the node mirror's\
             \ client"
         "503":
-          description: "COMMISSIONING_OFF: gitMirror or artifactsMirror turned on,\
-            \ and this service commissions nothing"
+          description: "COMMISSIONING_OFF: gitMirror, artifactsMirror or imageMirror\
+            \ turned on, and this service commissions nothing"
         "401":
           description: Not Authorized
         "403":
@@ -2863,7 +2879,7 @@ paths:
                 $ref: "#/components/schemas/Target"
         "400":
           description: "UNKNOWN_MIRROR: the body names no option there is a reset\
-            \ of (git, artifacts)"
+            \ of (git, artifacts, images)"
         "404":
           description: No such target
         "401":

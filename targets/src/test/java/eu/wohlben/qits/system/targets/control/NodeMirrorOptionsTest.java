@@ -12,9 +12,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link Targets#setMirrors} (qits-3003 git, qits-3004 artifacts): one {@code node-mirror} client
- * serves both options. The first option on takes the commissioned client, the row keeps it while
- * either is on, and the last one off gives it back.
+ * {@link Targets#setMirrors} (qits-3003 git, qits-3004 artifacts, qits-3005 images): one {@code
+ * node-mirror} client serves every option. The first option on takes the commissioned client, the
+ * row keeps it while any is on, and the last one off gives it back.
  */
 class NodeMirrorOptionsTest {
 
@@ -117,5 +117,73 @@ class NodeMirrorOptionsTest {
     String printed =
         new Targets.MirrorOptions(true, true).withClient("id", "s3cr3t-value").toString();
     assertFalse(printed.contains("s3cr3t-value"), printed);
+  }
+
+  /** A row with the images option (qits-3005) on top of {@link #row}; the client is held. */
+  private static Target row(boolean git, boolean artifacts, boolean images) {
+    Target row = row(git, artifacts);
+    row.imageMirror = images;
+    if (images) {
+      row.nodeMirrorClientId = "held";
+      row.nodeMirrorClientSecret = "held-secret";
+    }
+    return row;
+  }
+
+  @Test
+  void theImagesOptionTurnedOnFirstTakesTheCommissionedClient() {
+    Target row = row(false, false, false);
+    List<String> released = new ArrayList<>();
+    Targets.setMirrors(
+        row,
+        new Targets.MirrorOptions(null, null, true).withClient("fresh", "fresh-secret"),
+        released);
+    assertFalse(row.gitMirror || row.artifactsMirror);
+    assertTrue(row.imageMirror);
+    assertEquals("fresh", row.nodeMirrorClientId);
+    assertEquals("fresh-secret", row.nodeMirrorClientSecret);
+    assertEquals(List.of(), released);
+  }
+
+  @Test
+  void theImagesOptionKeepsTheClientWhileTheOthersGoOff() {
+    Target row = row(true, true, true);
+    List<String> released = new ArrayList<>();
+    Targets.setMirrors(row, new Targets.MirrorOptions(false, false), released);
+    assertFalse(row.gitMirror || row.artifactsMirror);
+    assertTrue(row.imageMirror, "a patch that does not name images leaves it");
+    assertEquals("held", row.nodeMirrorClientId);
+    assertEquals(List.of(), released);
+  }
+
+  @Test
+  void imagesOffWithArtifactsOffGivesTheClientBack() {
+    Target row = row(false, true, true);
+    List<String> released = new ArrayList<>();
+    Targets.setMirrors(row, new Targets.MirrorOptions(null, false, false), released);
+    assertFalse(row.gitMirror || row.artifactsMirror || row.imageMirror);
+    assertNull(row.nodeMirrorClientId);
+    assertNull(row.nodeMirrorClientSecret);
+    assertEquals(List.of("held"), released);
+  }
+
+  @Test
+  void imagesOffAloneKeepsTheClientWhileArtifactsIsOn() {
+    Target row = row(false, true, true);
+    List<String> released = new ArrayList<>();
+    Targets.setMirrors(row, new Targets.MirrorOptions(null, null, false), released);
+    assertTrue(row.artifactsMirror);
+    assertFalse(row.imageMirror);
+    assertEquals("held", row.nodeMirrorClientId);
+    assertEquals(List.of(), released);
+  }
+
+  @Test
+  void theImagesOptionIsInTheOptionsTurningOn() {
+    assertTrue(new Targets.MirrorOptions(null, null, true).turnsOn());
+    assertFalse(new Targets.MirrorOptions(false, null, false).turnsOn());
+    assertTrue(
+        new Targets.MirrorOptions(null, null, true).withClient("id", "s").toString()
+            .contains("images=true"));
   }
 }

@@ -67,12 +67,17 @@
     },
     "gitMirror": false,
     "artifactsMirror": false,
+    "imageMirror": false,
     "mirrorResets": {
       "git": {
         "generation": 0,
         "requestedAt": null
       },
       "artifacts": {
+        "generation": 0,
+        "requestedAt": null
+      },
+      "images": {
         "generation": 0,
         "requestedAt": null
       }

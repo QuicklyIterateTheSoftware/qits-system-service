@@ -19,7 +19,7 @@ import java.util.Optional;
  * wss://system.qits.<d>}) plus {@link SystemRunnerProtocol#SOCKET_PATH} for its socket, {@code
  * https://idp.qits.<d>/idp/token} for its bearer, {@code registry.qits.<d>} for its image, and the
  * githost, events and projects bases its node mirror reads from (qits-3003), and the registry and
- * mirror bases its artifacts cache reads through (qits-3004).
+ * mirror bases its artifacts cache (qits-3004) and its image cache (qits-3005) read through.
  *
  * <p><b>A domain without a dot is no domain</b>: every method then refuses 503 {@link
  * TargetRefusal#RUNNER_PLANE_UNCONFIGURED}, which the create door, the register door and {@code
@@ -65,7 +65,7 @@ public class TargetAddresses {
 
   /**
    * {@code https://registry.qits.<d>}, no trailing slash: qits-artifacts' registry, which the node
-   * mirror's artifacts cache reads through (qits-3004).
+   * mirror's artifacts cache (qits-3004) and image cache (qits-3005) read through.
    */
   public String registryUrl() {
     return "https://" + registryHost();
@@ -73,7 +73,8 @@ public class TargetAddresses {
 
   /**
    * {@code https://mirror.qits.<d>}, no trailing slash: qits-mirror, which the node mirror's
-   * artifacts cache reads through (qits-3004).
+   * artifacts cache reads through (qits-3004) and, as the ack's {@code imageMirrorUrl}, its image
+   * cache too (qits-3005).
    */
   public String mirrorUrl() {
     return "https://" + mirrorHost();

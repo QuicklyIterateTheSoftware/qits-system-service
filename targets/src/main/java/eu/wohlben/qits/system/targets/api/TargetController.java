@@ -197,14 +197,23 @@ public class TargetController {
                       + " while it is healthy. One client serves both options: the first option on"
                       + " commissions it, the last one off gives it back; the runner is acked again"
                       + " either way. Absent or null leaves it")
-          Boolean artifactsMirror) {}
+          Boolean artifactsMirror,
+      @Schema(
+              description =
+                  "Whether the target's node mirror caches container images (qits-3005): the same"
+                      + " mirror keeps a pull-through cache of qits-artifacts' registry and"
+                      + " qits-mirror's image mirror, and the node's builder pulls through it first"
+                      + " (reads only; pushes still go to the registry). One client serves every"
+                      + " option: the first option on commissions it, the last one off gives it"
+                      + " back; the runner is acked again either way. Absent or null leaves it")
+          Boolean imageMirror) {}
 
   @Schema(name = "ResetTargetNodeMirrorRequest")
   public record ResetNodeMirrorRequest(
       @Schema(
               description =
-                  "The node mirror option whose cache to reset: git (qits-3021) or artifacts"
-                      + " (qits-3004). The image option joins them as it lands")
+                  "The node mirror option whose cache to reset: git (qits-3021), artifacts"
+                      + " (qits-3004) or images (qits-3005)")
           String mirror) {}
 
   @Schema(name = "RotateTargetRegistrationTokenRequest")
@@ -417,20 +426,21 @@ public class TargetController {
   @APIResponse(
       responseCode = "503",
       description =
-          "COMMISSIONING_OFF: gitMirror or artifactsMirror turned on, and this service commissions"
-              + " nothing")
+          "COMMISSIONING_OFF: gitMirror, artifactsMirror or imageMirror turned on, and this service"
+              + " commissions nothing")
   public TargetViews.TargetDto patch(@PathParam("id") String id, PatchTargetRequest request) {
     requireMachineAudience();
     PatchTargetRequest change =
         request == null
-            ? new PatchTargetRequest(null, null, null, null, null, null, null)
+            ? new PatchTargetRequest(null, null, null, null, null, null, null, null)
             : request;
     UUID targetId = targetId(id);
     Targets.Maximums maximums = maximums(change.maximums());
     Targets.NodeMemoryReserve reserve = nodeMemoryReserve(change.nodeMemoryReserve());
     Targets.SlotsSetting setting = slotsSetting(change.slots());
     Targets.MirrorOptions mirrors =
-        mirrorOptions(targetId, change.gitMirror(), change.artifactsMirror());
+        mirrorOptions(
+            targetId, change.gitMirror(), change.artifactsMirror(), change.imageMirror());
     Targets.Patched outcome;
     try {
       outcome =
@@ -471,6 +481,11 @@ public class TargetController {
           "Target %s (%s) %s its artifacts node mirror, set by %s",
           patched.name, targetId, patched.artifactsMirror ? "keeps" : "no longer keeps", by());
     }
+    if (outcome.imageMirrorMoved()) {
+      LOG.infof(
+          "Target %s (%s) %s its images node mirror, set by %s",
+          patched.name, targetId, patched.imageMirror ? "keeps" : "no longer keeps", by());
+    }
     if (change.reservations() != null) {
       registry.estateChanged(targetId);
     }
@@ -483,22 +498,24 @@ public class TargetController {
   }
 
   /**
-   * The patch's node mirror options (qits-3003 git, qits-3004 artifacts): null when the request
-   * names neither. Turning one on while the target holds no mirror client — both options off —
+   * The patch's node mirror options (qits-3003 git, qits-3004 artifacts, qits-3005 images): null
+   * when the request names none. Turning one on while the target holds no mirror client — every
+   * option off —
    * commissions it first (patiently; 502 when qits-idp refuses, 503 when this service commissions
    * nothing), outside any transaction; the row decides in the patch's own, and a client it does not
    * keep is given back.
    */
-  private Targets.MirrorOptions mirrorOptions(UUID targetId, Boolean git, Boolean artifacts) {
-    if (git == null && artifacts == null) {
+  private Targets.MirrorOptions mirrorOptions(
+      UUID targetId, Boolean git, Boolean artifacts, Boolean images) {
+    if (git == null && artifacts == null && images == null) {
       return null;
     }
-    Targets.MirrorOptions options = new Targets.MirrorOptions(git, artifacts);
+    Targets.MirrorOptions options = new Targets.MirrorOptions(git, artifacts, images);
     if (!options.turnsOn()) {
       return options;
     }
     Target current = targets.get(targetId);
-    if ((current.gitMirror || current.artifactsMirror)
+    if ((current.gitMirror || current.artifactsMirror || current.imageMirror)
         && current.nodeMirrorClientId != null
         && current.nodeMirrorClientSecret != null) {
       return options;
@@ -534,7 +551,8 @@ public class TargetController {
   @APIResponse(
       responseCode = "400",
       description =
-          "UNKNOWN_MIRROR: the body names no option there is a reset of (git, artifacts)")
+          "UNKNOWN_MIRROR: the body names no option there is a reset of (git, artifacts,"
+              + " images)")
   @APIResponse(responseCode = "404", description = "No such target")
   public Response resetNodeMirror(@PathParam("id") String id, ResetNodeMirrorRequest request) {
     requireMachineAudience();

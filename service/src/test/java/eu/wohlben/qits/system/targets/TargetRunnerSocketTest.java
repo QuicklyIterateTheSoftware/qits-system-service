@@ -258,6 +258,7 @@ class TargetRunnerSocketTest {
           new NodeMirror(
               false,
               true,
+              false,
               "registry.qits.wohlben.eu/qits/qits-mirror-node:" + MirrorNodeImage.VERSION,
               row.nodeMirrorClientId,
               row.nodeMirrorClientSecret,
@@ -266,7 +267,8 @@ class TargetRunnerSocketTest {
               "https://events.qits.wohlben.eu",
               "https://projects.qits.wohlben.eu",
               "https://registry.qits.wohlben.eu",
-              "https://mirror.qits.wohlben.eu"),
+              "https://mirror.qits.wohlben.eu",
+              null),
           on);
       given()
           .header("Authorization", operator)
@@ -295,6 +297,72 @@ class TargetRunnerSocketTest {
       runner.await(
           Ack.class,
           a -> new NodeMirrorResets(0, 1).equals(SystemRunnerAck.of(a).nodeMirrorResets()));
+    }
+  }
+
+  @Test
+  void anImageMirrorPatchAcksTheServingRunnerWithTheRegistryAndTheImageMirror() throws Exception {
+    // qits-3005: the images option alone sends the full object, git and artifacts off, with the
+    // registry and image mirror bases; off again is {"git": false}.
+    IdpStub.reset();
+    try (FakeTargetRunner runner = greetedRunner()) {
+      String operator = ContractBearers.bearer("an-operator", "qits:admin");
+      given()
+          .header("Authorization", operator)
+          .contentType("application/json")
+          .body("{\"imageMirror\":true}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("imageMirror", equalTo(true));
+      Target row = TargetRows.reloadTarget(target);
+      NodeMirror on =
+          SystemRunnerAck.of(
+                  runner.await(Ack.class, a -> SystemRunnerAck.of(a).nodeMirrorOrOff().images()))
+              .nodeMirror();
+      assertEquals(
+          new NodeMirror(
+              false,
+              false,
+              true,
+              "registry.qits.wohlben.eu/qits/qits-mirror-node:" + MirrorNodeImage.VERSION,
+              row.nodeMirrorClientId,
+              row.nodeMirrorClientSecret,
+              "https://idp.qits.wohlben.eu/idp/token",
+              "https://githost.qits.wohlben.eu/git",
+              "https://events.qits.wohlben.eu",
+              "https://projects.qits.wohlben.eu",
+              "https://registry.qits.wohlben.eu",
+              null,
+              "https://mirror.qits.wohlben.eu"),
+          on);
+      given()
+          .header("Authorization", operator)
+          .contentType("application/json")
+          .body("{\"imageMirror\":false}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("imageMirror", equalTo(false));
+      runner.await(Ack.class, a -> NodeMirror.OFF.equals(SystemRunnerAck.of(a).nodeMirror()));
+    }
+  }
+
+  @Test
+  void anImagesResetAcksTheServingRunnerWithItsGeneration() throws Exception {
+    // qits-3005: the image cache's reset rides nodeMirrorResets beside git's and artifacts'.
+    try (FakeTargetRunner runner = greetedRunner()) {
+      given()
+          .header("Authorization", ContractBearers.bearer("an-operator", "qits:admin"))
+          .contentType("application/json")
+          .body("{\"mirror\":\"images\"}")
+          .post("/system/api/targets/" + target + "/node-mirror/reset")
+          .then()
+          .statusCode(202)
+          .body("mirrorResets.images.generation", equalTo(1));
+      runner.await(
+          Ack.class,
+          a -> new NodeMirrorResets(0, 0, 1).equals(SystemRunnerAck.of(a).nodeMirrorResets()));
     }
   }
 

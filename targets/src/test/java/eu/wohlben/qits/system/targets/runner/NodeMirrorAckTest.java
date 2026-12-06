@@ -16,7 +16,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * {@link TargetRegistry#nodeMirror(Target, Optional, TargetAddresses)} (qits-3003): on only with
- * the option, its client and a public domain; off otherwise. The image is the override when set,
+ * an option (git, artifacts since qits-3004, images since qits-3005), its client and a public
+ * domain; off otherwise. The image is the override when set,
  * else the pinned {@link MirrorNodeImage#VERSION} (qits-3010).
  */
 class NodeMirrorAckTest {
@@ -77,6 +78,7 @@ class NodeMirrorAckTest {
         new NodeMirror(
             true,
             true,
+            false,
             IMAGE.get(),
             "mirror-client",
             "mirror-s3cr3t",
@@ -85,8 +87,71 @@ class NodeMirrorAckTest {
             "https://events.qits.wohlben.eu",
             "https://projects.qits.wohlben.eu",
             "https://registry.qits.wohlben.eu",
-            "https://mirror.qits.wohlben.eu"),
+            "https://mirror.qits.wohlben.eu",
+            null),
         TargetRegistry.nodeMirror(artifactsRow(true), IMAGE, addresses("wohlben.eu")));
+  }
+
+  /** A row with the images option alone (qits-3005); the client is held. */
+  private static Target imagesRow() {
+    Target row = row(true);
+    row.gitMirror = false;
+    row.imageMirror = true;
+    return row;
+  }
+
+  @Test
+  void theImagesOptionAloneIsOnWithTheRegistryAndTheImageMirror() {
+    NodeMirror mirror = TargetRegistry.nodeMirror(imagesRow(), IMAGE, addresses("wohlben.eu"));
+    assertTrue(mirror.any(), "images alone runs the mirror");
+    assertEquals(
+        new NodeMirror(
+            false,
+            false,
+            true,
+            IMAGE.get(),
+            "mirror-client",
+            "mirror-s3cr3t",
+            "https://idp.qits.wohlben.eu/idp/token",
+            "https://githost.qits.wohlben.eu/git",
+            "https://events.qits.wohlben.eu",
+            "https://projects.qits.wohlben.eu",
+            "https://registry.qits.wohlben.eu",
+            null,
+            "https://mirror.qits.wohlben.eu"),
+        mirror);
+    assertEquals(
+        java.util.List.of(
+            "git",
+            "images",
+            "image",
+            "clientId",
+            "clientSecret",
+            "tokenUrl",
+            "githostUrl",
+            "eventsUrl",
+            "projectsUrl",
+            "registryUrl",
+            "imageMirrorUrl"),
+        java.util.List.copyOf(mirror.toWire().keySet()));
+  }
+
+  @Test
+  void artifactsAndImagesShareOneRegistryUrl() {
+    Target row = imagesRow();
+    row.artifactsMirror = true;
+    NodeMirror mirror = TargetRegistry.nodeMirror(row, IMAGE, addresses("wohlben.eu"));
+    assertTrue(mirror.artifacts() && mirror.images());
+    assertEquals("https://registry.qits.wohlben.eu", mirror.registryUrl());
+    assertEquals("https://mirror.qits.wohlben.eu", mirror.mirrorUrl());
+    assertEquals("https://mirror.qits.wohlben.eu", mirror.imageMirrorUrl());
+  }
+
+  @Test
+  void theImagesOptionWithoutItsClientIsOff() {
+    Target row = imagesRow();
+    row.nodeMirrorClientId = null;
+    assertEquals(NodeMirror.OFF, TargetRegistry.nodeMirror(row, IMAGE, addresses("wohlben.eu")));
   }
 
   @Test
@@ -123,6 +188,8 @@ class NodeMirrorAckTest {
     assertFalse(mirror.toWire().containsKey("artifacts"));
     assertFalse(mirror.toWire().containsKey("registryUrl"));
     assertFalse(mirror.toWire().containsKey("mirrorUrl"));
+    assertFalse(mirror.toWire().containsKey("images"));
+    assertFalse(mirror.toWire().containsKey("imageMirrorUrl"));
   }
 
   @Test
@@ -186,6 +253,15 @@ class NodeMirrorAckTest {
     Target row = row(false);
     row.nodeMirrorArtifactsResetGeneration = 1;
     assertEquals(new NodeMirrorResets(0, 1), TargetRegistry.nodeMirrorResets(row));
+  }
+
+  @Test
+  void anImagesResetAloneIsCarriedWithTheOthersAtZero() {
+    Target row = row(false);
+    row.nodeMirrorImagesResetGeneration = 4;
+    assertEquals(new NodeMirrorResets(0, 0, 4), TargetRegistry.nodeMirrorResets(row));
+    row.nodeMirrorGitResetGeneration = 1;
+    assertEquals(new NodeMirrorResets(1, 0, 4), TargetRegistry.nodeMirrorResets(row));
   }
 
   @Test

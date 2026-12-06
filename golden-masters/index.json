@@ -2543,6 +2543,86 @@
       ]
     },
     {
+      "name": "a target keeping an image mirror",
+      "slug": "a-target-keeping-an-image-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-keeping-an-image-mirror/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "imageMirror": false
+          },
+          "status": 200,
+          "file": "a-target-keeping-an-image-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "images"
+          },
+          "status": 202,
+          "file": "a-target-keeping-an-image-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.images.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a target sized by its memory",
       "slug": "a-target-sized-by-its-memory",
       "params": {
@@ -2818,6 +2898,65 @@
               "$.lastHealthCheckAt",
               "$.createdAt",
               "$.mirrorResets.artifacts.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target without an image mirror",
+      "slug": "a-target-without-an-image-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "imageMirror": true
+          },
+          "status": 200,
+          "file": "a-target-without-an-image-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "images"
+          },
+          "status": 202,
+          "file": "a-target-without-an-image-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.images.requestedAt"
             ],
             "strings": [],
             "listFilteredTo": null

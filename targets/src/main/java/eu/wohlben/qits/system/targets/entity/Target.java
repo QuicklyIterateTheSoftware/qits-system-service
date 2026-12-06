@@ -237,8 +237,18 @@ public class Target extends PanacheEntityBase implements CausedRow {
   public boolean artifactsMirror;
 
   /**
+   * Whether the target's node mirror caches container images (qits-3005): the same mirror container
+   * keeps a pull-through cache of qits-artifacts' registry and qits-mirror's image mirror, and the
+   * node's builder lists it first among its registry mirrors (reads only; pushes still go to the
+   * registry). Set by an operator (PATCH {@code imageMirror}); the runner learns it from every
+   * {@code ack}. On only while {@link #nodeMirrorClientId} is set.
+   */
+  @Column(name = "image_mirror", nullable = false)
+  public boolean imageMirror;
+
+  /**
    * The qits-idp client commissioned for the mirror (kind {@code node-mirror}), held while {@link
-   * #gitMirror} or {@link #artifactsMirror} is on; null while both are off.
+   * #gitMirror}, {@link #artifactsMirror} or {@link #imageMirror} is on; null while all are off.
    */
   @Column(name = "node_mirror_client_id")
   public String nodeMirrorClientId;
@@ -274,6 +284,17 @@ public class Target extends PanacheEntityBase implements CausedRow {
   /** When {@link #nodeMirrorArtifactsResetGeneration} was last raised; null while never. */
   @Column(name = "node_mirror_artifacts_reset_at")
   public Instant nodeMirrorArtifactsResetAt;
+
+  /**
+   * The image cache's reset generation (qits-3005), as {@link #nodeMirrorGitResetGeneration} is the
+   * git mirror's: carried by every {@code ack} as {@code nodeMirrorResets.images} while above 0.
+   */
+  @Column(name = "node_mirror_images_reset_generation", nullable = false)
+  public long nodeMirrorImagesResetGeneration;
+
+  /** When {@link #nodeMirrorImagesResetGeneration} was last raised; null while never. */
+  @Column(name = "node_mirror_images_reset_at")
+  public Instant nodeMirrorImagesResetAt;
 
   @Column(name = "runner_version")
   public String runnerVersion;

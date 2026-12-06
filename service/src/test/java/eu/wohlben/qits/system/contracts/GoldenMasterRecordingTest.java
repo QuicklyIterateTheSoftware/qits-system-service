@@ -565,8 +565,33 @@ class GoldenMasterRecordingTest {
               200,
               "{\"artifactsMirror\":false}",
               Map.of()),
+          // qits-3005: the images option turned on and off, beside the others.
+          call(
+              ProviderStates.A_TARGET_WITHOUT_AN_IMAGE_MIRROR,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"imageMirror\":true}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_KEEPING_AN_IMAGE_MIRROR,
+              "getTarget",
+              "GET",
+              TARGET,
+              200,
+              null,
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_KEEPING_AN_IMAGE_MIRROR,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"imageMirror\":false}",
+              Map.of()),
           // qits-3021: a node mirror reset, asked with the option on and with it off, and refused
-          // for an option there is no reset of (qits-3004: artifacts is one now).
+          // for an option there is no reset of (qits-3004: artifacts is one now, qits-3005 images).
           call(
               ProviderStates.A_TARGET_KEEPING_A_NODE_MIRROR,
               "resetTargetNodeMirror",
@@ -606,6 +631,22 @@ class GoldenMasterRecordingTest {
               TARGET + "/node-mirror/reset",
               202,
               "{\"mirror\":\"artifacts\"}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_KEEPING_AN_IMAGE_MIRROR,
+              "resetTargetNodeMirror",
+              "POST",
+              TARGET + "/node-mirror/reset",
+              202,
+              "{\"mirror\":\"images\"}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_WITHOUT_AN_IMAGE_MIRROR,
+              "resetTargetNodeMirror",
+              "POST",
+              TARGET + "/node-mirror/reset",
+              202,
+              "{\"mirror\":\"images\"}",
               Map.of()),
           call(
               ProviderStates.A_DECLARED_TARGET,

@@ -67,6 +67,7 @@ erDiagram
     int dialback_failures "not null"
     boolean git_mirror "not null"
     jsonb health
+    boolean image_mirror "not null"
     long kernel_oom_kills
     instant last_health_check_at
     boolean last_health_check_ok
@@ -91,6 +92,8 @@ erDiagram
     string node_mirror_client_secret
     instant node_mirror_git_reset_at
     long node_mirror_git_reset_generation "not null"
+    instant node_mirror_images_reset_at
+    long node_mirror_images_reset_generation "not null"
     long node_oom_kills
     string quarantine_reason
     instant quarantined_at
