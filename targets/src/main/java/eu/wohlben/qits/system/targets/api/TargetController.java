@@ -190,6 +190,14 @@ public class TargetController {
                       + " Absent or null leaves it")
           Boolean gitMirror) {}
 
+  @Schema(name = "ResetTargetNodeMirrorRequest")
+  public record ResetNodeMirrorRequest(
+      @Schema(
+              description =
+                  "The node mirror option whose cache to reset (qits-3021): git. The artifacts"
+                      + " and image options join it as they land")
+          String mirror) {}
+
   @Schema(name = "RotateTargetRegistrationTokenRequest")
   public record RotateTargetRegistrationTokenRequest(
       @Schema(
@@ -483,6 +491,35 @@ public class TargetController {
           "qits-idp did not commission the node mirror's client: " + failed.getMessage());
     }
     return Targets.GitMirror.on(client.clientId(), client.secret());
+  }
+
+  @POST
+  @Path("/{id}/node-mirror/reset")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @RolesAllowed({ADMIN, ADMIN_AGENT, DESK_ADMIN, DESK, SYSTEM})
+  @Operation(
+      operationId = "resetTargetNodeMirror",
+      summary =
+          "Reset a target's node mirror cache: its runner drops it, and clones afresh while the"
+              + " option is on")
+  @APIResponse(
+      responseCode = "202",
+      description =
+          "Asked: the target as it now is, its mirrorResets raised. The serving runner is acked at"
+              + " once; an offline one resets at its next ack",
+      content = @Content(schema = @Schema(implementation = TargetViews.TargetDto.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "UNKNOWN_MIRROR: the body names no option there is a reset of (git)")
+  @APIResponse(responseCode = "404", description = "No such target")
+  public Response resetNodeMirror(@PathParam("id") String id, ResetNodeMirrorRequest request) {
+    requireMachineAudience();
+    UUID targetId = targetId(id);
+    Target reset = targets.resetNodeMirror(targetId, request == null ? null : request.mirror());
+    LOG.infof(
+        "Target %s (%s): reset of its %s node mirror asked (generation %d) by %s",
+        reset.name, targetId, Targets.NODE_MIRROR_GIT, reset.nodeMirrorGitResetGeneration, by());
+    return Response.accepted(views.view(reset)).build();
   }
 
   @POST

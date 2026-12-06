@@ -563,6 +563,22 @@
             "strings": [],
             "listFilteredTo": null
           }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "artifacts"
+          },
+          "status": 400,
+          "file": "a-declared-target/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
         }
       ]
     },
@@ -2418,6 +2434,31 @@
             "strings": [],
             "listFilteredTo": null
           }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "git"
+          },
+          "status": 202,
+          "file": "a-target-keeping-a-node-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.git.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
         }
       ]
     },
@@ -2613,6 +2654,31 @@
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
               "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "git"
+          },
+          "status": 202,
+          "file": "a-target-without-a-node-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.git.requestedAt"
             ],
             "strings": [],
             "listFilteredTo": null

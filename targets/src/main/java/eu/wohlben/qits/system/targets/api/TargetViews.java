@@ -225,7 +225,23 @@ public class TargetViews {
                   "Whether the target keeps a node mirror (qits-3003): its runner runs a read-only"
                       + " git mirror and routes its leases' git reads through it while it is"
                       + " healthy. Set by PATCH gitMirror")
-          boolean gitMirror) {}
+          boolean gitMirror,
+      @Schema(
+              description =
+                  "Each node mirror option's reset (qits-3021), by option: git. Asked by POST"
+                      + " /system/api/targets/{id}/node-mirror/reset, applied by the runner at its"
+                      + " next ack; the runner's nodeMirror health check reports the generation it"
+                      + " applied")
+          Map<String, MirrorReset> mirrorResets) {}
+
+  /**
+   * One node mirror option's reset (qits-3021): the generation the latest ask raised it to (0:
+   * never asked) and when.
+   */
+  @Schema(name = "TargetMirrorReset")
+  public record MirrorReset(
+      @Schema(description = "Raised by each reset; 0 while none was asked") long generation,
+      @Schema(description = "When the latest reset was asked; null while never") Instant requestedAt) {}
 
   @Schema(name = "TargetRegistration")
   public record TargetRegistrationDto(
@@ -446,7 +462,10 @@ public class TargetViews {
             allocation.nodeMemoryReserve(target),
             target.nodeMemoryReserveBytes != null ? "TARGET" : "GLOBAL",
             target.memoryReportedAt),
-        target.gitMirror);
+        target.gitMirror,
+        Map.of(
+            "git",
+            new MirrorReset(target.nodeMirrorGitResetGeneration, target.nodeMirrorGitResetAt)));
   }
 
   /** One text member of the target's recorded {@code hello} capabilities, or null. */

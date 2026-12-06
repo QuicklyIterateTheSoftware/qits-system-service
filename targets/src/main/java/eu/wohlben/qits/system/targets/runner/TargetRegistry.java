@@ -36,6 +36,7 @@ import eu.wohlben.qits.systemrunner.protocol.ProbeLogin;
 import eu.wohlben.qits.systemrunner.protocol.SignInProgress;
 import eu.wohlben.qits.systemrunner.protocol.SlotImages;
 import eu.wohlben.qits.systemrunner.protocol.NodeMirror;
+import eu.wohlben.qits.systemrunner.protocol.NodeMirrorResets;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerAck;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerCapabilities;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerProtocol;
@@ -1031,8 +1032,19 @@ public class TargetRegistry implements TargetPresence {
                 images.get(SlotType.AGENT.key())),
             probe,
             addresses.registryMirrors(),
-            nodeMirror(row));
+            nodeMirror(row),
+            nodeMirrorResets(row));
     return new Ack(SystemRunnerProtocol.CAPABILITY_VERSION, slots, null, extension.extensions());
+  }
+
+  /**
+   * The {@code nodeMirrorResets} an ack carries (qits-3021): the row's generation per option, or
+   * null — the key left out — while no reset was ever asked, so the ack is spelled as before.
+   */
+  static NodeMirrorResets nodeMirrorResets(Target row) {
+    return row.nodeMirrorGitResetGeneration > 0
+        ? new NodeMirrorResets(row.nodeMirrorGitResetGeneration)
+        : null;
   }
 
   /**

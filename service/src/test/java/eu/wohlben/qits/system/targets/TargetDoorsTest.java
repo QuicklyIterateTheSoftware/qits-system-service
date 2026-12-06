@@ -7,10 +7,12 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -362,6 +364,53 @@ class TargetDoorsTest {
         .then()
         .statusCode(409)
         .body("code", equalTo("RESERVATIONS_EXCEED_TOTAL"));
+  }
+
+  // --- the node mirror reset (qits-3021) --------------------------------------------------------
+
+  private static Response reset(UUID id, String body) {
+    return admin().contentType("application/json").body(body).post(API + "/" + id + "/node-mirror/reset");
+  }
+
+  @Test
+  void theResetDoorRaisesTheGitGenerationWhetherTheOptionIsOnOrOff() {
+    UUID id = workstation();
+    admin()
+        .get(API + "/" + id)
+        .then()
+        .statusCode(200)
+        .body("mirrorResets.git.generation", equalTo(0))
+        .body("mirrorResets.git.requestedAt", nullValue());
+    reset(id, "{\"mirror\":\"git\"}")
+        .then()
+        .statusCode(202)
+        .body("gitMirror", equalTo(false))
+        .body("mirrorResets.git.generation", equalTo(1))
+        .body("mirrorResets.git.requestedAt", notNullValue());
+    reset(id, "{\"mirror\":\"git\"}").then().statusCode(202).body("mirrorResets.git.generation", equalTo(2));
+    Target row = targets.get(id);
+    assertEquals(2L, row.nodeMirrorGitResetGeneration);
+    assertNotNull(row.nodeMirrorGitResetAt);
+    assertFalse(row.gitMirror, "a reset never moves the option");
+
+    reset(id, "{\"mirror\":\"artifacts\"}").then().statusCode(400).body("code", equalTo("UNKNOWN_MIRROR"));
+    reset(id, "{}").then().statusCode(400).body("code", equalTo("UNKNOWN_MIRROR"));
+    assertEquals(2L, targets.get(id).nodeMirrorGitResetGeneration, "a refused reset raises nothing");
+    reset(UUID.randomUUID(), "{\"mirror\":\"git\"}").then().statusCode(404);
+    as("dyn-agent", "qits:agent")
+        .contentType("application/json")
+        .body("{\"mirror\":\"git\"}")
+        .post(API + "/" + id + "/node-mirror/reset")
+        .then()
+        .statusCode(403);
+    for (String role : new String[] {"qits:admin-agent", "qits:desk-admin", "qits:desk", "qits:system"}) {
+      as("a-writer", role)
+          .contentType("application/json")
+          .body("{\"mirror\":\"git\"}")
+          .post(API + "/" + id + "/node-mirror/reset")
+          .then()
+          .statusCode(202);
+    }
   }
 
   // --- the slots total: setting, memory, hello (qits-2940) -------------------------------------

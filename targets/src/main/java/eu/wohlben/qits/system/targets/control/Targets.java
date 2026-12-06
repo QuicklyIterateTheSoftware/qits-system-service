@@ -488,6 +488,44 @@ public class Targets {
    * they stand, then {@link Target#effectiveSlots}. Locks the row, as a memory report does. A moved
    * total is announced ({@link TargetPresence#slotsChanged}). 404 when there is no such target.
    */
+  /**
+   * A reset of the target's node mirror {@code mirror} asked (qits-3021): the option's generation
+   * raised and stamped, then announced ({@link TargetPresence#nodeMirrorChanged}), which re-acks
+   * the serving runner; an offline one learns it from its next ack. Always allowed, the option on or
+   * off.
+   *
+   * @throws TargetRefusal 400 {@code UNKNOWN_MIRROR} for an option there is no reset of, 404 for no
+   *     such target
+   */
+  public Target resetNodeMirror(UUID id, String mirror) {
+    if (!NODE_MIRROR_GIT.equals(mirror)) {
+      throw TargetRefusal.badRequest(
+          TargetRefusal.UNKNOWN_MIRROR,
+          "There is no node mirror " + (mirror == null ? "named" : "'" + mirror + "'")
+              + " to reset; the one there is: " + NODE_MIRROR_GIT);
+    }
+    Target reset =
+        QuarkusTransaction.requiringNew()
+            .call(
+                () -> {
+                  Target target = Target.findById(id, LockModeType.PESSIMISTIC_WRITE);
+                  if (target == null) {
+                    return null;
+                  }
+                  target.nodeMirrorGitResetGeneration++;
+                  target.nodeMirrorGitResetAt = Instant.now();
+                  return target;
+                });
+    if (reset == null) {
+      throw TargetRefusal.notFound("No target " + id);
+    }
+    presence.nodeMirrorChanged(id);
+    return reset;
+  }
+
+  /** The git mirror's name in a reset (qits-3021), the {@code mirror} of the request. */
+  public static final String NODE_MIRROR_GIT = "git";
+
   public Target recalculateTotal(UUID id) {
     Target target = recalculate(id);
     if (target == null) {

@@ -65,6 +65,12 @@
       "nodeMemoryReserveSource": "GLOBAL",
       "reportedAt": null
     },
-    "gitMirror": false
+    "gitMirror": false,
+    "mirrorResets": {
+      "git": {
+        "generation": 0,
+        "requestedAt": null
+      }
+    }
   }
 ]

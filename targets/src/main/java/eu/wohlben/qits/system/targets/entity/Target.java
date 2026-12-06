@@ -237,6 +237,19 @@ public class Target extends PanacheEntityBase implements CausedRow {
   @Column(name = "node_mirror_client_secret")
   public String nodeMirrorClientSecret;
 
+  /**
+   * The git mirror's reset generation (qits-3021): raised by each {@code POST
+   * /system/api/targets/{id}/node-mirror/reset}, carried by every {@code ack} as {@code
+   * nodeMirrorResets.git} (left out while 0), applied by the runner when newer than the one it last
+   * applied. Asked whether the option is on or off.
+   */
+  @Column(name = "node_mirror_git_reset_generation", nullable = false)
+  public long nodeMirrorGitResetGeneration;
+
+  /** When {@link #nodeMirrorGitResetGeneration} was last raised; null while never. */
+  @Column(name = "node_mirror_git_reset_at")
+  public Instant nodeMirrorGitResetAt;
+
   @Column(name = "runner_version")
   public String runnerVersion;
 

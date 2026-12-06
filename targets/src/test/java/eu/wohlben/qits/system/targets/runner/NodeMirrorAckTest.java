@@ -2,11 +2,13 @@ package eu.wohlben.qits.system.targets.runner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import eu.wohlben.qits.mirrornode.image.MirrorNodeImage;
 import eu.wohlben.qits.system.targets.control.TargetsConfig;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.systemrunner.protocol.NodeMirror;
+import eu.wohlben.qits.systemrunner.protocol.NodeMirrorResets;
 import java.lang.reflect.Proxy;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -97,6 +99,14 @@ class NodeMirrorAckTest {
     Target row = row(true);
     row.nodeMirrorClientSecret = null;
     assertEquals(NodeMirror.OFF, TargetRegistry.nodeMirror(row, IMAGE, addresses("wohlben.eu")));
+  }
+
+  @Test
+  void theAckCarriesTheResetGenerationOnlyOnceOneWasAsked() {
+    Target row = row(false);
+    assertNull(TargetRegistry.nodeMirrorResets(row), "never asked: the key is left out");
+    row.nodeMirrorGitResetGeneration = 3;
+    assertEquals(new NodeMirrorResets(3), TargetRegistry.nodeMirrorResets(row));
   }
 
   @Test

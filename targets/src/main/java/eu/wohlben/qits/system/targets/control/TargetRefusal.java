@@ -12,6 +12,9 @@ public class TargetRefusal extends SystemException {
   private static final long serialVersionUID = 1L;
 
   public static final String RESERVATIONS_EXCEED_TOTAL = "RESERVATIONS_EXCEED_TOTAL";
+
+  /** A node mirror reset naming an option there is no reset of (qits-3021). */
+  public static final String UNKNOWN_MIRROR = "UNKNOWN_MIRROR";
   public static final String MAXIMUM_BELOW_RESERVATION = "MAXIMUM_BELOW_RESERVATION";
 
   /**

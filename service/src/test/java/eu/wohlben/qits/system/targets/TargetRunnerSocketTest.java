@@ -28,6 +28,7 @@ import eu.wohlben.qits.systemrunner.protocol.Estate;
 import eu.wohlben.qits.systemrunner.protocol.HealthCheck;
 import eu.wohlben.qits.systemrunner.protocol.LoginPresence;
 import eu.wohlben.qits.systemrunner.protocol.NodeMirror;
+import eu.wohlben.qits.systemrunner.protocol.NodeMirrorResets;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerAck;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerProtocol;
 import eu.wohlben.qits.workspacedaemon.protocol.WorkspaceImage;
@@ -163,6 +164,30 @@ class TargetRunnerSocketTest {
           .statusCode(200)
           .body("slotsTotal", equalTo(3));
       runner.await(Ack.class, a -> a.slots() == 3);
+    }
+  }
+
+  @Test
+  void aNodeMirrorResetAcksTheServingRunnerWithTheRaisedGenerationAndEveryAckRepeatsIt()
+      throws Exception {
+    // qits-3021: the option off, a reset still reaches the runner, at once and on every later ack.
+    try (FakeTargetRunner runner = greetedRunner()) {
+      String operator = ContractBearers.bearer("an-operator", "qits:admin");
+      for (int generation = 1; generation <= 2; generation++) {
+        given()
+            .header("Authorization", operator)
+            .contentType("application/json")
+            .body("{\"mirror\":\"git\"}")
+            .post("/system/api/targets/" + target + "/node-mirror/reset")
+            .then()
+            .statusCode(202)
+            .body("mirrorResets.git.generation", equalTo(generation));
+        long wanted = generation;
+        runner.await(
+            Ack.class,
+            a -> new NodeMirrorResets(wanted).equals(SystemRunnerAck.of(a).nodeMirrorResets()));
+      }
+      assertEquals(2L, TargetRows.reloadTarget(target).nodeMirrorGitResetGeneration);
     }
   }
 

@@ -540,6 +540,32 @@ class GoldenMasterRecordingTest {
               200,
               "{\"gitMirror\":false}",
               Map.of()),
+          // qits-3021: a node mirror reset, asked with the option on and with it off, and refused
+          // for an option there is no reset of.
+          call(
+              ProviderStates.A_TARGET_KEEPING_A_NODE_MIRROR,
+              "resetTargetNodeMirror",
+              "POST",
+              TARGET + "/node-mirror/reset",
+              202,
+              "{\"mirror\":\"git\"}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_WITHOUT_A_NODE_MIRROR,
+              "resetTargetNodeMirror",
+              "POST",
+              TARGET + "/node-mirror/reset",
+              202,
+              "{\"mirror\":\"git\"}",
+              Map.of()),
+          call(
+              ProviderStates.A_DECLARED_TARGET,
+              "resetTargetNodeMirror",
+              "POST",
+              TARGET + "/node-mirror/reset",
+              400,
+              "{\"mirror\":\"artifacts\"}",
+              Map.of()),
           call(
               ProviderStates.A_DECLARED_TARGET,
               "greenlightTarget",

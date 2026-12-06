@@ -286,12 +286,31 @@ without a reinstall. The secret is stored because qits-idp answers it once and e
 it; it is in no view, log line or event. The target's `gitMirror` says whether it is on.
 `TargetCommissionReconcile` reaps a `node-mirror` client no row names.
 
+**A node mirror cache can be reset on demand** (qits-3021). Turning the option off never deletes the
+mirror's cache (its state volume on the node); `POST /system/api/targets/{id}/node-mirror/reset`
+with `{"mirror": "git"}` does, whether the option is on or off — to free the disk after turning it
+off, or to make a broken or stale cache clone afresh. Same roles as the patch; 202 with the target,
+400 `UNKNOWN_MIRROR` for any other option, 404 for no target. A reset is pulled, not pushed, since
+the node may be offline: it raises the row's `node_mirror_git_reset_generation` (V19, with
+`node_mirror_git_reset_at`), the serving runner is re-acked at once, and every `ack` carries
+`nodeMirrorResets: {git: <generation>}` (left out while it is 0). The runner resets when it sees a
+generation newer than the one it applied — it sends its leases' git reads to githost, removes the
+mirror container and its state volume, records the generation in its own state directory, and with
+the option on starts the mirror again from a fresh clone; the routing volume stays. The target's
+`mirrorResets.git` is `{generation, requestedAt}`; the runner's `nodeMirror` health check reports
+`resets.git`, the generation it applied, so asked and applied compare. One reset per option as the
+artifacts (qits-3004) and image (qits-3005) options land. `qits targets reset-mirror` asks it from
+the CLI.
+
     POST   /system/api/targets                       declare one; answers its install line, once
     GET    /system/api/targets[/{id}[/health]]       slots, reservations, maximums, used, login, ...
     PATCH  /system/api/targets/{id}                  description, reservations, maximums,
                                                      nodeMemoryReserve, slots, gitMirror (409
                                                      RESERVATIONS_EXCEED_TOTAL, MAXIMUM_BELOW_RESERVATION;
                                                      400 SLOTS_EXCEED_MEMORY; 502 IDP_REFUSED)
+    POST   /system/api/targets/{id}/node-mirror/reset    resetTargetNodeMirror {mirror: git}: 202,
+                                                     the runner drops the cache at its next ack
+                                                     (400 UNKNOWN_MIRROR)
     POST   /system/api/targets/{id}/slots/recalculate    recalculateTargetSlots: the total now
     DELETE /system/api/targets/{id}                  409 TARGET_BUSY while a lease is live; else Retire
     POST   /system/api/targets/{id}/registration-token | greenlight | healthcheck | login-check
