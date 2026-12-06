@@ -117,6 +117,11 @@
             <artifactId>qits-workspace-daemon-protocol</artifactId>
         </dependency>
         <dependency>
+            <!-- MirrorNodeImage.VERSION: the image every nodeMirror ack names unless overridden. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-mirror-node-image</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
         </dependency>

@@ -223,8 +223,11 @@ serving connection whose ack named another image. The login commands name the im
 racing on did not keep). A refused patch gives its fresh client back; delete gives the row's back;
 `TargetCommissionReconcile` reaps any other, sparing a target whose commission is in flight
 (`TargetRunnerCommissioner.commissioningNodeMirror`). `TargetRegistry.nodeMirror` builds the ack's
-`nodeMirror` from the row, `qits.system.targets.node-mirror-image` and `TargetAddresses`' githost,
-events, projects and token urls — off when any is missing, never off for a quarantine. A moved option
+`nodeMirror` from the row, the image and `TargetAddresses`' githost, events, projects and token urls
+— off when the option, its client or the public domain is missing, never off for a quarantine. The
+image is `qits.system.targets.node-mirror-image` when a deployment overrides it, else the registry's
+`qits/qits-mirror-node` at `MirrorNodeImage.VERSION` from the pinned qits-mirror-node-image jar
+(qits-3010), which the maintenance bump moves. A moved option
 goes to `TargetPresence.nodeMirrorChanged` after the commit: a re-ack, no estate, no pass. The secret
 is read only there; `NodeMirror.toString` and every view leave it out.
 

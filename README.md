@@ -276,8 +276,11 @@ outside their caps — not a regression.
 `node-mirror` client at qits-idp (context the target's id; qits-idp grants it `qits:agent`, no project
 claim, no Git refs) and keeps it on the row; `false` clears it and gives it back, and so does deleting
 the target. Every `ack` then carries `nodeMirror` — `{git: true, image, clientId, clientSecret,
-tokenUrl, githostUrl, eventsUrl, projectsUrl}` while the option is on and
-`qits.system.targets.node-mirror-image` is set, else `{git: false}` — and a moved option re-acks the
+tokenUrl, githostUrl, eventsUrl, projectsUrl}` while the option is on, else `{git: false}`. The
+image is `registry.qits.<domain>/qits/qits-mirror-node` at the pinned
+`eu.wohlben.qits:qits-mirror-node-image`'s `MirrorNodeImage.VERSION` (qits-3010: root pom
+`qits.mirror-node-image.version`, moved by the maintenance bump), unless a deployment overrides it with
+`qits.system.targets.node-mirror-image`. A moved option re-acks the
 serving runner at once, which starts or stops the mirror and the routing of its leases' git reads
 without a reinstall. The secret is stored because qits-idp answers it once and every ack must repeat
 it; it is in no view, log line or event. The target's `gitMirror` says whether it is on.
@@ -501,8 +504,8 @@ under it — so the landing app's apex can dial the socket while a foreign page 
 The targets module's keys are `qits.system.targets.*`, defaulted in
 `targets/src/main/resources/META-INF/microprofile-config.properties`: `tenants.<app>`,
 `slot-images.{ci,workspace,desk,agent}`, `probe-image` (optional: the probe runs the newest WORKSPACE,
-else DESK, else AGENT, lease's image first), `node-mirror-image` (optional, qits-3003: the node
-mirror's full image; unset acks every target `nodeMirror` off), `registry-mirrors.{registry-hosts,mirror-hosts,
+else DESK, else AGENT, lease's image first), `node-mirror-image` (optional, qits-3003: an override of
+the node mirror's full image; unset is the pinned `MirrorNodeImage.VERSION`, qits-3010), `registry-mirrors.{registry-hosts,mirror-hosts,
 upstreams}`, `runner-version-override`, `reconnect-grace=PT2M`, `silence-limit=PT1M` and
 `silence-check-interval=15s` (qits-2944: a runner connection silent that long is dropped),
 `commission-reconcile-interval=1h`,

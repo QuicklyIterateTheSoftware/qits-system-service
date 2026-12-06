@@ -2,6 +2,7 @@ package eu.wohlben.qits.system.targets.runner;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import eu.wohlben.qits.mirrornode.image.MirrorNodeImage;
 import eu.wohlben.qits.runner.protocol.Ack;
 import eu.wohlben.qits.runner.protocol.Hello;
 import eu.wohlben.qits.runner.protocol.Quarantined;
@@ -1036,16 +1037,21 @@ public class TargetRegistry implements TargetPresence {
 
   /**
    * The {@code nodeMirror} an ack carries (qits-3003): on, with the image, the row's {@code
-   * node-mirror} client and the platform's public addresses, while the row's option is on, {@code
-   * qits.system.targets.node-mirror-image} is set and there is a public domain; else {@link
-   * NodeMirror#OFF}. A quarantine does not turn it off: the mirror serves the leases that are still
+   * node-mirror} client and the platform's public addresses, while the row's option is on and there
+   * is a public domain; else {@link NodeMirror#OFF}. The image is {@code
+   * qits.system.targets.node-mirror-image} when a deployment set it (blank is unset), else the
+   * pinned {@code <registry host>/qits/qits-mirror-node:}{@link MirrorNodeImage#VERSION} (qits-3010)
+   * — the root pom's {@code qits.mirror-node-image.version}, moved by the maintenance bump. A quarantine does not turn it off: the mirror serves the leases that are still
    * there, and a quarantine that came and went would otherwise replace the container twice.
    */
   NodeMirror nodeMirror(Target row) {
     return nodeMirror(row, config.nodeMirrorImage(), addresses);
   }
 
-  /** {@link #nodeMirror(Target)} of the image {@code configured}, pure but for the addresses. */
+  /**
+   * {@link #nodeMirror(Target)} with the override {@code configured}, pure but for the addresses:
+   * an empty or blank override is the pinned image.
+   */
   static NodeMirror nodeMirror(
       Target row, Optional<String> configured, TargetAddresses addresses) {
     if (row == null
@@ -1055,15 +1061,13 @@ public class TargetRegistry implements TargetPresence {
         || !addresses.configured()) {
       return NodeMirror.OFF;
     }
-    Optional<String> image =
-        configured == null
-            ? Optional.empty()
-            : configured.map(String::trim).filter(value -> !value.isEmpty());
-    if (image.isEmpty()) {
-      return NodeMirror.OFF;
-    }
+    String image =
+        (configured == null ? Optional.<String>empty() : configured)
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .orElseGet(() -> MirrorNodeImage.reference(addresses.registryHost()));
     return NodeMirror.on(
-        image.get(),
+        image,
         row.nodeMirrorClientId,
         row.nodeMirrorClientSecret,
         addresses.tokenUrl(),

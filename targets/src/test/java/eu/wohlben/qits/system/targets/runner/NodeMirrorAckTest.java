@@ -3,6 +3,7 @@ package eu.wohlben.qits.system.targets.runner;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import eu.wohlben.qits.mirrornode.image.MirrorNodeImage;
 import eu.wohlben.qits.system.targets.control.TargetsConfig;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.systemrunner.protocol.NodeMirror;
@@ -12,7 +13,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * {@link TargetRegistry#nodeMirror(Target, Optional, TargetAddresses)} (qits-3003): on only with
- * the option, its client, an image and a public domain; off otherwise.
+ * the option, its client and a public domain; off otherwise. The image is the override when set,
+ * else the pinned {@link MirrorNodeImage#VERSION} (qits-3010).
  */
 class NodeMirrorAckTest {
 
@@ -66,13 +68,23 @@ class NodeMirrorAckTest {
   }
 
   @Test
-  void noImageIsOffWhateverTheOptionSays() {
+  void noOverrideIsThePinnedImage() {
+    String pinned = "registry.qits.wohlben.eu/qits/qits-mirror-node:" + MirrorNodeImage.VERSION;
     assertEquals(
-        NodeMirror.OFF,
-        TargetRegistry.nodeMirror(row(true), Optional.empty(), addresses("wohlben.eu")));
+        pinned,
+        TargetRegistry.nodeMirror(row(true), Optional.empty(), addresses("wohlben.eu")).image());
     assertEquals(
-        NodeMirror.OFF,
-        TargetRegistry.nodeMirror(row(true), Optional.of("  "), addresses("wohlben.eu")));
+        pinned,
+        TargetRegistry.nodeMirror(row(true), Optional.of("  "), addresses("wohlben.eu")).image());
+    assertEquals(
+        pinned, TargetRegistry.nodeMirror(row(true), null, addresses("wohlben.eu")).image());
+  }
+
+  @Test
+  void thePinnedImageIsOnThisPlatformsRegistry() {
+    assertEquals(
+        "registry.qits.example.org/qits/qits-mirror-node:" + MirrorNodeImage.VERSION,
+        TargetRegistry.nodeMirror(row(true), Optional.empty(), addresses("example.org")).image());
   }
 
   @Test

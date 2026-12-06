@@ -30,9 +30,10 @@ public interface TargetsConfig {
   Optional<String> probeImage();
 
   /**
-   * The node mirror's image (qits-3003), {@code registry.qits.<d>/qits/qits-mirror-node:<version>},
-   * which an {@code ack} names for a target with {@code gitMirror} on. Unset is no mirror anywhere:
-   * every ack carries {@code nodeMirror} off.
+   * An override of the node mirror's image (qits-3003), a full reference {@code
+   * registry.qits.<d>/qits/qits-mirror-node:<version>}, which an {@code ack} names for a target with
+   * {@code gitMirror} on. Unset or blank is the pinned image at {@code MirrorNodeImage.VERSION}
+   * (qits-3010); see {@code TargetRegistry#nodeMirror}.
    */
   Optional<String> nodeMirrorImage();
 

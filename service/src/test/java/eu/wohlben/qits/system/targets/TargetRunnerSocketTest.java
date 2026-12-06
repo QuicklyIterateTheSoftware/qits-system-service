@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import eu.wohlben.qits.mirrornode.image.MirrorNodeImage;
 import eu.wohlben.qits.runner.protocol.Ack;
 import eu.wohlben.qits.runner.protocol.Quarantined;
 import eu.wohlben.qits.runner.protocol.Reinstated;
@@ -185,7 +186,7 @@ class TargetRunnerSocketTest {
               .nodeMirror();
       assertEquals(
           NodeMirror.on(
-              "registry.qits.wohlben.eu/qits/qits-mirror-node:0.0.0-suite",
+              "registry.qits.wohlben.eu/qits/qits-mirror-node:" + MirrorNodeImage.VERSION,
               row.nodeMirrorClientId,
               row.nodeMirrorClientSecret,
               "https://idp.qits.wohlben.eu/idp/token",
