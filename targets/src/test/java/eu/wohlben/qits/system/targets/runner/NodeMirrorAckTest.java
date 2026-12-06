@@ -3,6 +3,7 @@ package eu.wohlben.qits.system.targets.runner;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import eu.wohlben.qits.mirrornode.image.MirrorNodeImage;
 import eu.wohlben.qits.system.targets.control.TargetsConfig;
@@ -62,6 +63,77 @@ class NodeMirrorAckTest {
         TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu")));
   }
 
+  /** A row with the artifacts option (qits-3004) and, as asked, the git one; the client is held. */
+  private static Target artifactsRow(boolean gitMirror) {
+    Target row = row(true);
+    row.gitMirror = gitMirror;
+    row.artifactsMirror = true;
+    return row;
+  }
+
+  @Test
+  void theArtifactsOptionAddsTheRegistryAndTheMirror() {
+    assertEquals(
+        new NodeMirror(
+            true,
+            true,
+            false,
+            IMAGE.get(),
+            "mirror-client",
+            "mirror-s3cr3t",
+            "https://idp.qits.wohlben.eu/idp/token",
+            "https://githost.qits.wohlben.eu/git",
+            "https://events.qits.wohlben.eu",
+            "https://projects.qits.wohlben.eu",
+            "https://registry.qits.wohlben.eu",
+            "https://mirror.qits.wohlben.eu",
+            null),
+        TargetRegistry.nodeMirror(artifactsRow(true), IMAGE, addresses("wohlben.eu")));
+  }
+
+  @Test
+  void theArtifactsOptionAloneIsTheFullObjectWithGitOff() {
+    NodeMirror mirror =
+        TargetRegistry.nodeMirror(artifactsRow(false), IMAGE, addresses("wohlben.eu"));
+    assertFalse(mirror.git());
+    assertTrue(mirror.artifacts());
+    assertEquals("mirror-client", mirror.clientId());
+    assertEquals("https://idp.qits.wohlben.eu/idp/token", mirror.tokenUrl());
+    assertEquals("https://registry.qits.wohlben.eu", mirror.registryUrl());
+    assertEquals("https://mirror.qits.wohlben.eu", mirror.mirrorUrl());
+    assertEquals(
+        java.util.List.of(
+            "git",
+            "artifacts",
+            "image",
+            "clientId",
+            "clientSecret",
+            "tokenUrl",
+            "githostUrl",
+            "eventsUrl",
+            "projectsUrl",
+            "registryUrl",
+            "mirrorUrl"),
+        java.util.List.copyOf(mirror.toWire().keySet()));
+  }
+
+  @Test
+  void aGitOnlyMirrorKeepsItsSpellingWithoutTheArtifactsKeys() {
+    NodeMirror mirror = TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu"));
+    assertNull(mirror.registryUrl());
+    assertNull(mirror.mirrorUrl());
+    assertFalse(mirror.toWire().containsKey("artifacts"));
+    assertFalse(mirror.toWire().containsKey("registryUrl"));
+    assertFalse(mirror.toWire().containsKey("mirrorUrl"));
+  }
+
+  @Test
+  void theArtifactsOptionWithoutItsClientIsOff() {
+    Target row = artifactsRow(false);
+    row.nodeMirrorClientId = null;
+    assertEquals(NodeMirror.OFF, TargetRegistry.nodeMirror(row, IMAGE, addresses("wohlben.eu")));
+  }
+
   @Test
   void theOptionOffIsOff() {
     assertEquals(
@@ -107,6 +179,15 @@ class NodeMirrorAckTest {
     assertNull(TargetRegistry.nodeMirrorResets(row), "never asked: the key is left out");
     row.nodeMirrorGitResetGeneration = 3;
     assertEquals(new NodeMirrorResets(3), TargetRegistry.nodeMirrorResets(row));
+    row.nodeMirrorArtifactsResetGeneration = 2;
+    assertEquals(new NodeMirrorResets(3, 2), TargetRegistry.nodeMirrorResets(row));
+  }
+
+  @Test
+  void anArtifactsResetAloneIsCarriedWithGitAtZero() {
+    Target row = row(false);
+    row.nodeMirrorArtifactsResetGeneration = 1;
+    assertEquals(new NodeMirrorResets(0, 1), TargetRegistry.nodeMirrorResets(row));
   }
 
   @Test

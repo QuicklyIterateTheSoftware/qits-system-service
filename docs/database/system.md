@@ -54,6 +54,7 @@ erDiagram
   %% target: eu.wohlben.qits.system.targets.entity.Target (targets)
   target {
     uuid id PK "not null"
+    boolean artifacts_mirror "not null"
     int builder_concurrent_builds
     long builder_memory_bytes
     jsonb capabilities
@@ -84,6 +85,8 @@ erDiagram
     long memory_total_bytes
     string name "not null"
     long node_memory_reserve_bytes
+    instant node_mirror_artifacts_reset_at
+    long node_mirror_artifacts_reset_generation "not null"
     string node_mirror_client_id
     string node_mirror_client_secret
     instant node_mirror_git_reset_at

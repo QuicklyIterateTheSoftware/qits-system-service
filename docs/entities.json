@@ -246,7 +246,7 @@
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$MirrorReset",
           "kind" : "mapper",
           "via" : null,
-          "site" : "TargetViews.view(Target, Map)"
+          "site" : "TargetViews.mirrorResets(Target)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$RegisteredTarget",

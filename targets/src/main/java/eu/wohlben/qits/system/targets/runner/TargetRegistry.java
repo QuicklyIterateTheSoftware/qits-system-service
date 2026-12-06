@@ -1038,19 +1038,23 @@ public class TargetRegistry implements TargetPresence {
   }
 
   /**
-   * The {@code nodeMirrorResets} an ack carries (qits-3021): the row's generation per option, or
-   * null — the key left out — while no reset was ever asked, so the ack is spelled as before.
+   * The {@code nodeMirrorResets} an ack carries (qits-3021): the row's generation per option (git,
+   * and artifacts since qits-3004), or null — the key left out — while no reset of either was ever
+   * asked, so the ack is spelled as before.
    */
   static NodeMirrorResets nodeMirrorResets(Target row) {
-    return row.nodeMirrorGitResetGeneration > 0
-        ? new NodeMirrorResets(row.nodeMirrorGitResetGeneration)
+    return row.nodeMirrorGitResetGeneration > 0 || row.nodeMirrorArtifactsResetGeneration > 0
+        ? new NodeMirrorResets(
+            row.nodeMirrorGitResetGeneration, row.nodeMirrorArtifactsResetGeneration)
         : null;
   }
 
   /**
-   * The {@code nodeMirror} an ack carries (qits-3003): on, with the image, the row's {@code
-   * node-mirror} client and the platform's public addresses, while the row's option is on and there
-   * is a public domain; else {@link NodeMirror#OFF}. The image is {@code
+   * The {@code nodeMirror} an ack carries (qits-3003): with the row's options ({@code git}, and
+   * {@code artifacts} since qits-3004), the image, the row's {@code node-mirror} client and the
+   * platform's public addresses — githost, events and projects whichever option is on, and the
+   * registry and mirror only while artifacts is, so a git-only object keeps the spelling it had
+   * before — while either option is on and there is a public domain; else {@link NodeMirror#OFF}. The image is {@code
    * qits.system.targets.node-mirror-image} when a deployment set it (blank is unset), else the
    * pinned {@code <registry host>/qits/qits-mirror-node:}{@link MirrorNodeImage#VERSION} (qits-3010)
    * — the root pom's {@code qits.mirror-node-image.version}, moved by the maintenance bump. A quarantine does not turn it off: the mirror serves the leases that are still
@@ -1067,7 +1071,7 @@ public class TargetRegistry implements TargetPresence {
   static NodeMirror nodeMirror(
       Target row, Optional<String> configured, TargetAddresses addresses) {
     if (row == null
-        || !row.gitMirror
+        || !(row.gitMirror || row.artifactsMirror)
         || row.nodeMirrorClientId == null
         || row.nodeMirrorClientSecret == null
         || !addresses.configured()) {
@@ -1078,14 +1082,20 @@ public class TargetRegistry implements TargetPresence {
             .map(String::trim)
             .filter(value -> !value.isEmpty())
             .orElseGet(() -> MirrorNodeImage.reference(addresses.registryHost()));
-    return NodeMirror.on(
+    return new NodeMirror(
+        row.gitMirror,
+        row.artifactsMirror,
+        false,
         image,
         row.nodeMirrorClientId,
         row.nodeMirrorClientSecret,
         addresses.tokenUrl(),
         addresses.githostUrl(),
         addresses.eventsUrl(),
-        addresses.projectsUrl());
+        addresses.projectsUrl(),
+        row.artifactsMirror ? addresses.registryUrl() : null,
+        row.artifactsMirror ? addresses.mirrorUrl() : null,
+        null);
   }
 
   private static Quarantined quarantinedFrame(String reason, Instant since) {

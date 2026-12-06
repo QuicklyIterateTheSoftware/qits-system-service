@@ -569,7 +569,7 @@
           "method": "POST",
           "path": "/system/api/targets/{targetId}/node-mirror/reset",
           "body": {
-            "mirror": "artifacts"
+            "mirror": "image"
           },
           "status": 400,
           "file": "a-declared-target/resetTargetNodeMirror.json",
@@ -2463,6 +2463,86 @@
       ]
     },
     {
+      "name": "a target keeping an artifacts mirror",
+      "slug": "a-target-keeping-an-artifacts-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-keeping-an-artifacts-mirror/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "artifactsMirror": false
+          },
+          "status": 200,
+          "file": "a-target-keeping-an-artifacts-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "artifacts"
+          },
+          "status": 202,
+          "file": "a-target-keeping-an-artifacts-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.artifacts.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a target sized by its memory",
       "slug": "a-target-sized-by-its-memory",
       "params": {
@@ -2679,6 +2759,65 @@
               "$.lastHealthCheckAt",
               "$.createdAt",
               "$.mirrorResets.git.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target without an artifacts mirror",
+      "slug": "a-target-without-an-artifacts-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "artifactsMirror": true
+          },
+          "status": 200,
+          "file": "a-target-without-an-artifacts-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "artifacts"
+          },
+          "status": 202,
+          "file": "a-target-without-an-artifacts-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.artifacts.requestedAt"
             ],
             "strings": [],
             "listFilteredTo": null

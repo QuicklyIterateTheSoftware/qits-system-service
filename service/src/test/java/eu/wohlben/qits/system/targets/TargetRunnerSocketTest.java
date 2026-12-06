@@ -235,6 +235,72 @@ class TargetRunnerSocketTest {
   }
 
   @Test
+  void anArtifactsMirrorPatchAcksTheServingRunnerWithTheRegistryAndTheMirror() throws Exception {
+    // qits-3004: the artifacts option alone sends the full object, git off, with the registry and
+    // mirror bases; off again is {"git": false}.
+    IdpStub.reset();
+    try (FakeTargetRunner runner = greetedRunner()) {
+      String operator = ContractBearers.bearer("an-operator", "qits:admin");
+      given()
+          .header("Authorization", operator)
+          .contentType("application/json")
+          .body("{\"artifactsMirror\":true}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("artifactsMirror", equalTo(true));
+      Target row = TargetRows.reloadTarget(target);
+      NodeMirror on =
+          SystemRunnerAck.of(
+                  runner.await(Ack.class, a -> SystemRunnerAck.of(a).nodeMirrorOrOff().artifacts()))
+              .nodeMirror();
+      assertEquals(
+          new NodeMirror(
+              false,
+              true,
+              false,
+              "registry.qits.wohlben.eu/qits/qits-mirror-node:" + MirrorNodeImage.VERSION,
+              row.nodeMirrorClientId,
+              row.nodeMirrorClientSecret,
+              "https://idp.qits.wohlben.eu/idp/token",
+              "https://githost.qits.wohlben.eu/git",
+              "https://events.qits.wohlben.eu",
+              "https://projects.qits.wohlben.eu",
+              "https://registry.qits.wohlben.eu",
+              "https://mirror.qits.wohlben.eu",
+              null),
+          on);
+      given()
+          .header("Authorization", operator)
+          .contentType("application/json")
+          .body("{\"artifactsMirror\":false}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200)
+          .body("artifactsMirror", equalTo(false));
+      runner.await(Ack.class, a -> NodeMirror.OFF.equals(SystemRunnerAck.of(a).nodeMirror()));
+    }
+  }
+
+  @Test
+  void anArtifactsResetAcksTheServingRunnerWithItsGeneration() throws Exception {
+    // qits-3004: the artifacts cache's reset rides nodeMirrorResets beside git's.
+    try (FakeTargetRunner runner = greetedRunner()) {
+      given()
+          .header("Authorization", ContractBearers.bearer("an-operator", "qits:admin"))
+          .contentType("application/json")
+          .body("{\"mirror\":\"artifacts\"}")
+          .post("/system/api/targets/" + target + "/node-mirror/reset")
+          .then()
+          .statusCode(202)
+          .body("mirrorResets.artifacts.generation", equalTo(1));
+      runner.await(
+          Ack.class,
+          a -> new NodeMirrorResets(0, 1).equals(SystemRunnerAck.of(a).nodeMirrorResets()));
+    }
+  }
+
+  @Test
   void aRunnerThatDialsWithTheGitMirrorOnIsAckedWithIt() throws Exception {
     IdpStub.reset();
     given()
