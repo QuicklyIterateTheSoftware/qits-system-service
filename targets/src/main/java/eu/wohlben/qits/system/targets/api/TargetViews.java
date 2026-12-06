@@ -16,6 +16,7 @@ import eu.wohlben.qits.system.targets.runner.TargetSignIns;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -228,7 +229,14 @@ public class TargetViews {
           boolean gitMirror,
       @Schema(
               description =
-                  "Each node mirror option's reset (qits-3021), by option: git. Asked by POST"
+                  "Whether the target's node mirror caches artifacts (qits-3004): the same mirror"
+                      + " keeps a read-through cache of qits-artifacts' registry and qits-mirror,"
+                      + " and the runner routes its leases' maven, npm and go reads through it"
+                      + " while it is healthy. Set by PATCH artifactsMirror")
+          boolean artifactsMirror,
+      @Schema(
+              description =
+                  "Each node mirror option's reset (qits-3021), by option: git, artifacts. Asked by POST"
                       + " /system/api/targets/{id}/node-mirror/reset, applied by the runner at its"
                       + " next ack; the runner's nodeMirror health check reports the generation it"
                       + " applied")
@@ -463,9 +471,21 @@ public class TargetViews {
             target.nodeMemoryReserveBytes != null ? "TARGET" : "GLOBAL",
             target.memoryReportedAt),
         target.gitMirror,
-        Map.of(
-            "git",
-            new MirrorReset(target.nodeMirrorGitResetGeneration, target.nodeMirrorGitResetAt)));
+        target.artifactsMirror,
+        mirrorResets(target));
+  }
+
+  /** The view's {@code mirrorResets}: git, then artifacts (qits-3004), in that order. */
+  private static Map<String, MirrorReset> mirrorResets(Target target) {
+    Map<String, MirrorReset> resets = new LinkedHashMap<>();
+    resets.put(
+        Targets.NODE_MIRROR_GIT,
+        new MirrorReset(target.nodeMirrorGitResetGeneration, target.nodeMirrorGitResetAt));
+    resets.put(
+        Targets.NODE_MIRROR_ARTIFACTS,
+        new MirrorReset(
+            target.nodeMirrorArtifactsResetGeneration, target.nodeMirrorArtifactsResetAt));
+    return resets;
   }
 
   /** One text member of the target's recorded {@code hello} capabilities, or null. */

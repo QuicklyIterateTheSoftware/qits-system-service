@@ -96,29 +96,55 @@ public class Targets {
   }
 
   /**
-   * A patch's node mirror option (qits-3003): on, with the {@code node-mirror} client the caller
-   * commissioned for it beforehand ({@code idp/TargetRunnerCommissioner#nodeMirrorClient}), or
-   * off. A patch that does not name {@code gitMirror} passes none. The secret never prints.
+   * A patch's node mirror options (qits-3003 git, qits-3004 artifacts): each {@code true}, {@code
+   * false} or null (left as it is), with the {@code node-mirror} client the caller commissioned
+   * beforehand ({@code idp/TargetRunnerCommissioner#nodeMirrorClient}) when the patch turns the
+   * first option on. A patch that names neither passes none. The secret never prints.
    */
-  public record GitMirror(boolean on, String clientId, String clientSecret) {
-    public static final GitMirror OFF = new GitMirror(false, null, null);
+  public record MirrorOptions(Boolean git, Boolean artifacts, String clientId, String clientSecret) {
 
-    public static GitMirror on(String clientId, String clientSecret) {
-      return new GitMirror(true, clientId, clientSecret);
+    public MirrorOptions(Boolean git, Boolean artifacts) {
+      this(git, artifacts, null, null);
+    }
+
+    /** These options with the client commissioned for them. */
+    public MirrorOptions withClient(String id, String secret) {
+      return new MirrorOptions(git, artifacts, id, secret);
+    }
+
+    /** Whether the patch turns any option on. */
+    public boolean turnsOn() {
+      return Boolean.TRUE.equals(git) || Boolean.TRUE.equals(artifacts);
     }
 
     @Override
     public String toString() {
-      return "GitMirror[on=" + on + ", clientId=" + clientId + "]";
+      return "MirrorOptions[git="
+          + git
+          + ", artifacts="
+          + artifacts
+          + ", clientId="
+          + clientId
+          + "]";
     }
   }
 
   /**
-   * What a patch did beyond the row: whether the node mirror option moved, and the {@code
-   * node-mirror} clients the caller gives back after the commit — the one an option turned off
-   * held, or one commissioned for an option that was already on (a racing patch won).
+   * What a patch did beyond the row: whether each node mirror option moved, and the {@code
+   * node-mirror} clients the caller gives back after the commit — the one the row held when both
+   * options ended off, or one commissioned while the row already held one (a racing patch won).
    */
-  public record Patched(Target target, boolean gitMirrorMoved, List<String> releasedMirrorClients) {}
+  public record Patched(
+      Target target,
+      boolean gitMirrorMoved,
+      boolean artifactsMirrorMoved,
+      List<String> releasedMirrorClients) {
+
+    /** Whether either option moved: the serving runner was acked again. */
+    public boolean mirrorMoved() {
+      return gitMirrorMoved || artifactsMirrorMoved;
+    }
+  }
 
   /** What a quarantine did: began it, or only changed the reason of one already standing. */
   public record Quarantine(Target target, boolean began, boolean reasonChanged) {}
@@ -357,11 +383,12 @@ public class Targets {
 
   /**
    * {@link #patch(UUID, String, Reservations, Maximums, NodeMemoryReserve, SlotsSetting)} and the
-   * node mirror option (qits-3003): null leaves it. Turning it on keeps the client {@code
-   * gitMirror} carries; turning it off clears the row's client and answers it in {@link
-   * Patched#releasedMirrorClients()}, as it does a client commissioned for an option already on.
-   * Never refused by itself. A moved option is announced ({@link TargetPresence#nodeMirrorChanged})
-   * after the commit, so the serving runner is acked again with it.
+   * node mirror options (qits-3003, qits-3004): null leaves both. Turning the first option on keeps
+   * the client {@code mirrors} carries; turning the last one off clears the row's client and
+   * answers it in {@link Patched#releasedMirrorClients()}, as it does a client commissioned while
+   * the row already held one. Never refused by itself. A moved option is announced ({@link
+   * TargetPresence#nodeMirrorChanged}) after the commit, so the serving runner is acked again with
+   * it.
    */
   public Patched patch(
       UUID id,
@@ -370,7 +397,7 @@ public class Targets {
       Maximums maximums,
       NodeMemoryReserve reserve,
       SlotsSetting setting,
-      GitMirror gitMirror) {
+      MirrorOptions mirrors) {
     requireDescription(description);
     requireNodeMemoryReserve(reserve);
     requireReservations(reservations);
@@ -378,7 +405,7 @@ public class Targets {
     requireSlotsSetting(setting);
     long globalReserve = TargetAllocation.nodeMemoryReserve(config);
     boolean[] moved = {false};
-    boolean[] mirrorMoved = {false};
+    boolean[] mirrorMoved = {false, false};
     List<String> released = new ArrayList<>();
     Target patched =
         QuarkusTransaction.requiringNew()
@@ -389,7 +416,15 @@ public class Targets {
                     return null;
                   }
                   released.clear();
-                  mirrorMoved[0] = gitMirror != null && setGitMirror(target, gitMirror, released);
+                  mirrorMoved[0] = false;
+                  mirrorMoved[1] = false;
+                  if (mirrors != null) {
+                    boolean git = target.gitMirror;
+                    boolean artifacts = target.artifactsMirror;
+                    setMirrors(target, mirrors, released);
+                    mirrorMoved[0] = git != target.gitMirror;
+                    mirrorMoved[1] = artifacts != target.artifactsMirror;
+                  }
                   if (description != null) {
                     target.description = blankToNull(description);
                   }
@@ -442,42 +477,51 @@ public class Targets {
     if (moved[0]) {
       presence.slotsChanged(id);
     }
-    if (mirrorMoved[0]) {
+    if (mirrorMoved[0] || mirrorMoved[1]) {
       presence.nodeMirrorChanged(id);
     }
-    return new Patched(patched, mirrorMoved[0], List.copyOf(released));
+    return new Patched(patched, mirrorMoved[0], mirrorMoved[1], List.copyOf(released));
   }
 
   /**
-   * Sets the node mirror option on the locked row; answers whether it moved. On takes {@code
-   * wanted}'s client (one commissioned for an option already on goes to {@code released}); off
-   * clears the row's client into {@code released}. Off and on hold the invariant {@link
-   * Target#gitMirror} ⇔ {@link Target#nodeMirrorClientId} set.
+   * Sets the node mirror options on the locked row (qits-3003, qits-3004). The row keeps its {@code
+   * node-mirror} client while either option ends on — the one it held, else {@code wanted}'s (a
+   * client {@code wanted} carries that the row does not take goes to {@code released}) — and clears
+   * it into {@code released} when both end off. Holds the invariant ({@link Target#gitMirror} or
+   * {@link Target#artifactsMirror}) ⇔ {@link Target#nodeMirrorClientId} set.
    */
-  static boolean setGitMirror(Target target, GitMirror wanted, List<String> released) {
-    if (wanted.on()) {
-      if (target.gitMirror && target.nodeMirrorClientId != null) {
+  static void setMirrors(Target target, MirrorOptions wanted, List<String> released) {
+    boolean git = wanted.git() == null ? target.gitMirror : wanted.git();
+    boolean artifacts = wanted.artifacts() == null ? target.artifactsMirror : wanted.artifacts();
+    if (git || artifacts) {
+      if (target.nodeMirrorClientId != null && target.nodeMirrorClientSecret != null) {
         if (wanted.clientId() != null && !wanted.clientId().equals(target.nodeMirrorClientId)) {
           released.add(wanted.clientId());
         }
-        return false;
+      } else {
+        if (wanted.clientId() == null || wanted.clientSecret() == null) {
+          throw new IllegalArgumentException("A node mirror is turned on with its client");
+        }
+        if (target.nodeMirrorClientId != null) {
+          released.add(target.nodeMirrorClientId);
+        }
+        target.nodeMirrorClientId = wanted.clientId();
+        target.nodeMirrorClientSecret = wanted.clientSecret();
       }
-      if (wanted.clientId() == null || wanted.clientSecret() == null) {
-        throw new IllegalArgumentException("A node mirror is turned on with its client");
-      }
-      target.gitMirror = true;
-      target.nodeMirrorClientId = wanted.clientId();
-      target.nodeMirrorClientSecret = wanted.clientSecret();
-      return true;
+      target.gitMirror = git;
+      target.artifactsMirror = artifacts;
+      return;
     }
     if (target.nodeMirrorClientId != null) {
       released.add(target.nodeMirrorClientId);
     }
-    boolean was = target.gitMirror;
+    if (wanted.clientId() != null && !wanted.clientId().equals(target.nodeMirrorClientId)) {
+      released.add(wanted.clientId());
+    }
     target.gitMirror = false;
+    target.artifactsMirror = false;
     target.nodeMirrorClientId = null;
     target.nodeMirrorClientSecret = null;
-    return was;
   }
 
   // --- the slots total --------------------------------------------------------------------------
@@ -498,11 +542,16 @@ public class Targets {
    *     such target
    */
   public Target resetNodeMirror(UUID id, String mirror) {
-    if (!NODE_MIRROR_GIT.equals(mirror)) {
+    boolean git = NODE_MIRROR_GIT.equals(mirror);
+    if (!git && !NODE_MIRROR_ARTIFACTS.equals(mirror)) {
       throw TargetRefusal.badRequest(
           TargetRefusal.UNKNOWN_MIRROR,
-          "There is no node mirror " + (mirror == null ? "named" : "'" + mirror + "'")
-              + " to reset; the one there is: " + NODE_MIRROR_GIT);
+          "There is no node mirror "
+              + (mirror == null ? "named" : "'" + mirror + "'")
+              + " to reset; the ones there are: "
+              + NODE_MIRROR_GIT
+              + ", "
+              + NODE_MIRROR_ARTIFACTS);
     }
     Target reset =
         QuarkusTransaction.requiringNew()
@@ -512,8 +561,13 @@ public class Targets {
                   if (target == null) {
                     return null;
                   }
-                  target.nodeMirrorGitResetGeneration++;
-                  target.nodeMirrorGitResetAt = Instant.now();
+                  if (git) {
+                    target.nodeMirrorGitResetGeneration++;
+                    target.nodeMirrorGitResetAt = Instant.now();
+                  } else {
+                    target.nodeMirrorArtifactsResetGeneration++;
+                    target.nodeMirrorArtifactsResetAt = Instant.now();
+                  }
                   return target;
                 });
     if (reset == null) {
@@ -525,6 +579,16 @@ public class Targets {
 
   /** The git mirror's name in a reset (qits-3021), the {@code mirror} of the request. */
   public static final String NODE_MIRROR_GIT = "git";
+
+  /** The artifacts cache's name in a reset (qits-3004), the {@code mirror} of the request. */
+  public static final String NODE_MIRROR_ARTIFACTS = "artifacts";
+
+  /** A reset target's generation of {@code mirror} ({@link #NODE_MIRROR_GIT} or artifacts). */
+  public static long resetGeneration(Target target, String mirror) {
+    return NODE_MIRROR_ARTIFACTS.equals(mirror)
+        ? target.nodeMirrorArtifactsResetGeneration
+        : target.nodeMirrorGitResetGeneration;
+  }
 
   public Target recalculateTotal(UUID id) {
     Target target = recalculate(id);

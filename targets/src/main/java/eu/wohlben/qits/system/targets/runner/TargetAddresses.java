@@ -18,7 +18,8 @@ import java.util.Optional;
  * script and the register door, {@code qits.system.targets.public-url} ({@code
  * wss://system.qits.<d>}) plus {@link SystemRunnerProtocol#SOCKET_PATH} for its socket, {@code
  * https://idp.qits.<d>/idp/token} for its bearer, {@code registry.qits.<d>} for its image, and the
- * githost, events and projects bases its node mirror reads from (qits-3003).
+ * githost, events and projects bases its node mirror reads from (qits-3003), and the registry and
+ * mirror bases its artifacts cache reads through (qits-3004).
  *
  * <p><b>A domain without a dot is no domain</b>: every method then refuses 503 {@link
  * TargetRefusal#RUNNER_PLANE_UNCONFIGURED}, which the create door, the register door and {@code
@@ -60,6 +61,22 @@ public class TargetAddresses {
   /** {@code https://projects.qits.<d>}: where the node mirror lists the repositories (qits-3003). */
   public String projectsUrl() {
     return "https://" + host("projects");
+  }
+
+  /**
+   * {@code https://registry.qits.<d>}, no trailing slash: qits-artifacts' registry, which the node
+   * mirror's artifacts cache reads through (qits-3004).
+   */
+  public String registryUrl() {
+    return "https://" + registryHost();
+  }
+
+  /**
+   * {@code https://mirror.qits.<d>}, no trailing slash: qits-mirror, which the node mirror's
+   * artifacts cache reads through (qits-3004).
+   */
+  public String mirrorUrl() {
+    return "https://" + mirrorHost();
   }
 
   public String audience() {
