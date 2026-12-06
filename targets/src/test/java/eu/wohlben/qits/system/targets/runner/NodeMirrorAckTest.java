@@ -77,6 +77,7 @@ class NodeMirrorAckTest {
         new NodeMirror(
             true,
             true,
+            false,
             IMAGE.get(),
             "mirror-client",
             "mirror-s3cr3t",
@@ -85,7 +86,8 @@ class NodeMirrorAckTest {
             "https://events.qits.wohlben.eu",
             "https://projects.qits.wohlben.eu",
             "https://registry.qits.wohlben.eu",
-            "https://mirror.qits.wohlben.eu"),
+            "https://mirror.qits.wohlben.eu",
+            null),
         TargetRegistry.nodeMirror(artifactsRow(true), IMAGE, addresses("wohlben.eu")));
   }
 

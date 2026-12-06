@@ -258,6 +258,7 @@ class TargetRunnerSocketTest {
           new NodeMirror(
               false,
               true,
+              false,
               "registry.qits.wohlben.eu/qits/qits-mirror-node:" + MirrorNodeImage.VERSION,
               row.nodeMirrorClientId,
               row.nodeMirrorClientSecret,
@@ -266,7 +267,8 @@ class TargetRunnerSocketTest {
               "https://events.qits.wohlben.eu",
               "https://projects.qits.wohlben.eu",
               "https://registry.qits.wohlben.eu",
-              "https://mirror.qits.wohlben.eu"),
+              "https://mirror.qits.wohlben.eu",
+              null),
           on);
       given()
           .header("Authorization", operator)

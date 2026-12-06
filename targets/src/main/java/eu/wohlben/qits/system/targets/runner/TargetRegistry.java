@@ -1085,6 +1085,7 @@ public class TargetRegistry implements TargetPresence {
     return new NodeMirror(
         row.gitMirror,
         row.artifactsMirror,
+        false,
         image,
         row.nodeMirrorClientId,
         row.nodeMirrorClientSecret,
@@ -1093,7 +1094,8 @@ public class TargetRegistry implements TargetPresence {
         addresses.eventsUrl(),
         addresses.projectsUrl(),
         row.artifactsMirror ? addresses.registryUrl() : null,
-        row.artifactsMirror ? addresses.mirrorUrl() : null);
+        row.artifactsMirror ? addresses.mirrorUrl() : null,
+        null);
   }
 
   private static Quarantined quarantinedFrame(String reason, Instant since) {
