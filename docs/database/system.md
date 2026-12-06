@@ -86,6 +86,8 @@ erDiagram
     long node_memory_reserve_bytes
     string node_mirror_client_id
     string node_mirror_client_secret
+    instant node_mirror_git_reset_at
+    long node_mirror_git_reset_generation "not null"
     long node_oom_kills
     string quarantine_reason
     instant quarantined_at
