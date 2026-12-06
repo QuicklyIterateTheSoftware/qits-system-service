@@ -243,6 +243,12 @@
           "site" : "TargetViews.view(Target, Map)"
         },
         {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$MirrorReset",
+          "kind" : "mapper",
+          "via" : null,
+          "site" : "TargetViews.view(Target, Map)"
+        },
+        {
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$RegisteredTarget",
           "kind" : "assembler",
           "via" : null,
@@ -487,6 +493,14 @@
           "method" : "POST",
           "path" : "/targets/{id}/healthcheck",
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$HealthCheckRequested",
+          "kind" : "schema",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "resetTargetNodeMirror",
+          "method" : "POST",
+          "path" : "/targets/{id}/node-mirror/reset",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$Login",
           "kind" : "schema",
           "cardinality" : "single"
         },
