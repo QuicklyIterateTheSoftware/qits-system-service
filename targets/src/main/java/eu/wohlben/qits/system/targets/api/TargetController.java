@@ -188,14 +188,23 @@ public class TargetController {
                       + " client at qits-idp, turning it off gives it back; the runner is acked"
                       + " again either way and starts or stops the mirror without a reinstall."
                       + " Absent or null leaves it")
-          Boolean gitMirror) {}
+          Boolean gitMirror,
+      @Schema(
+              description =
+                  "Whether the target's node mirror caches artifacts (qits-3004): the same mirror"
+                      + " keeps a read-through cache of qits-artifacts' registry and qits-mirror,"
+                      + " and the runner routes its leases' maven, npm and go reads through it"
+                      + " while it is healthy. One client serves both options: the first option on"
+                      + " commissions it, the last one off gives it back; the runner is acked again"
+                      + " either way. Absent or null leaves it")
+          Boolean artifactsMirror) {}
 
   @Schema(name = "ResetTargetNodeMirrorRequest")
   public record ResetNodeMirrorRequest(
       @Schema(
               description =
-                  "The node mirror option whose cache to reset (qits-3021): git. The artifacts"
-                      + " and image options join it as they land")
+                  "The node mirror option whose cache to reset: git (qits-3021) or artifacts"
+                      + " (qits-3004). The image option joins them as it lands")
           String mirror) {}
 
   @Schema(name = "RotateTargetRegistrationTokenRequest")
@@ -407,16 +416,21 @@ public class TargetController {
       description = "IDP_REFUSED: qits-idp did not commission the node mirror's client")
   @APIResponse(
       responseCode = "503",
-      description = "COMMISSIONING_OFF: gitMirror turned on, and this service commissions nothing")
+      description =
+          "COMMISSIONING_OFF: gitMirror or artifactsMirror turned on, and this service commissions"
+              + " nothing")
   public TargetViews.TargetDto patch(@PathParam("id") String id, PatchTargetRequest request) {
     requireMachineAudience();
     PatchTargetRequest change =
-        request == null ? new PatchTargetRequest(null, null, null, null, null, null) : request;
+        request == null
+            ? new PatchTargetRequest(null, null, null, null, null, null, null)
+            : request;
     UUID targetId = targetId(id);
     Targets.Maximums maximums = maximums(change.maximums());
     Targets.NodeMemoryReserve reserve = nodeMemoryReserve(change.nodeMemoryReserve());
     Targets.SlotsSetting setting = slotsSetting(change.slots());
-    Targets.GitMirror gitMirror = gitMirror(targetId, change.gitMirror());
+    Targets.MirrorOptions mirrors =
+        mirrorOptions(targetId, change.gitMirror(), change.artifactsMirror());
     Targets.Patched outcome;
     try {
       outcome =
@@ -427,14 +441,14 @@ public class TargetController {
               maximums,
               reserve,
               setting,
-              gitMirror);
+              mirrors);
     } catch (RuntimeException refused) {
-      if (gitMirror != null && gitMirror.clientId() != null) {
-        idp.decommissionNodeMirrorClient(gitMirror.clientId());
+      if (mirrors != null && mirrors.clientId() != null) {
+        idp.decommissionNodeMirrorClient(mirrors.clientId());
       }
       throw refused;
     } finally {
-      if (gitMirror != null && gitMirror.clientId() != null) {
+      if (mirrors != null && mirrors.clientId() != null) {
         idp.nodeMirrorSettled(targetId);
       }
     }
@@ -449,8 +463,13 @@ public class TargetController {
     }
     if (outcome.gitMirrorMoved()) {
       LOG.infof(
-          "Target %s (%s) %s its node mirror, set by %s",
+          "Target %s (%s) %s its git node mirror, set by %s",
           patched.name, targetId, patched.gitMirror ? "keeps" : "no longer keeps", by());
+    }
+    if (outcome.artifactsMirrorMoved()) {
+      LOG.infof(
+          "Target %s (%s) %s its artifacts node mirror, set by %s",
+          patched.name, targetId, patched.artifactsMirror ? "keeps" : "no longer keeps", by());
     }
     if (change.reservations() != null) {
       registry.estateChanged(targetId);
@@ -464,21 +483,25 @@ public class TargetController {
   }
 
   /**
-   * The patch's node mirror option: null when the request does not name it. Turning it on for a
-   * target whose option is off commissions the mirror's client first (patiently; 502 when qits-idp
-   * refuses, 503 when this service commissions nothing), outside any transaction; the row decides
-   * in the patch's own, and a client it does not keep is given back.
+   * The patch's node mirror options (qits-3003 git, qits-3004 artifacts): null when the request
+   * names neither. Turning one on while the target holds no mirror client — both options off —
+   * commissions it first (patiently; 502 when qits-idp refuses, 503 when this service commissions
+   * nothing), outside any transaction; the row decides in the patch's own, and a client it does not
+   * keep is given back.
    */
-  private Targets.GitMirror gitMirror(UUID targetId, Boolean wanted) {
-    if (wanted == null) {
+  private Targets.MirrorOptions mirrorOptions(UUID targetId, Boolean git, Boolean artifacts) {
+    if (git == null && artifacts == null) {
       return null;
     }
-    if (!wanted) {
-      return Targets.GitMirror.OFF;
+    Targets.MirrorOptions options = new Targets.MirrorOptions(git, artifacts);
+    if (!options.turnsOn()) {
+      return options;
     }
     Target current = targets.get(targetId);
-    if (current.gitMirror && current.nodeMirrorClientId != null) {
-      return new Targets.GitMirror(true, null, null);
+    if ((current.gitMirror || current.artifactsMirror)
+        && current.nodeMirrorClientId != null
+        && current.nodeMirrorClientSecret != null) {
+      return options;
     }
     requireCommissioning();
     TargetRunnerCommissioner.RunnerClient client;
@@ -490,7 +513,7 @@ public class TargetController {
           TargetRefusal.IDP_REFUSED,
           "qits-idp did not commission the node mirror's client: " + failed.getMessage());
     }
-    return Targets.GitMirror.on(client.clientId(), client.secret());
+    return options.withClient(client.clientId(), client.secret());
   }
 
   @POST
@@ -510,15 +533,17 @@ public class TargetController {
       content = @Content(schema = @Schema(implementation = TargetViews.TargetDto.class)))
   @APIResponse(
       responseCode = "400",
-      description = "UNKNOWN_MIRROR: the body names no option there is a reset of (git)")
+      description =
+          "UNKNOWN_MIRROR: the body names no option there is a reset of (git, artifacts)")
   @APIResponse(responseCode = "404", description = "No such target")
   public Response resetNodeMirror(@PathParam("id") String id, ResetNodeMirrorRequest request) {
     requireMachineAudience();
     UUID targetId = targetId(id);
-    Target reset = targets.resetNodeMirror(targetId, request == null ? null : request.mirror());
+    String mirror = request == null ? null : request.mirror();
+    Target reset = targets.resetNodeMirror(targetId, mirror);
     LOG.infof(
         "Target %s (%s): reset of its %s node mirror asked (generation %d) by %s",
-        reset.name, targetId, Targets.NODE_MIRROR_GIT, reset.nodeMirrorGitResetGeneration, by());
+        reset.name, targetId, mirror, Targets.resetGeneration(reset, mirror), by());
     return Response.accepted(views.view(reset)).build();
   }
 

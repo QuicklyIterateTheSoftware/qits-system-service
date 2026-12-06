@@ -296,6 +296,16 @@ class ConsumerPactVerificationTest {
     return states.params(ProviderStates.A_TARGET_WITHOUT_A_NODE_MIRROR);
   }
 
+  @State(ProviderStates.A_TARGET_KEEPING_AN_ARTIFACTS_MIRROR)
+  Map<String, String> aTargetKeepingAnArtifactsMirror() {
+    return states.params(ProviderStates.A_TARGET_KEEPING_AN_ARTIFACTS_MIRROR);
+  }
+
+  @State(ProviderStates.A_TARGET_WITHOUT_AN_ARTIFACTS_MIRROR)
+  Map<String, String> aTargetWithoutAnArtifactsMirror() {
+    return states.params(ProviderStates.A_TARGET_WITHOUT_AN_ARTIFACTS_MIRROR);
+  }
+
   @State(ProviderStates.AN_UNREGISTERED_RUNNER)
   Map<String, String> anUnregisteredRunner() {
     return states.params(ProviderStates.AN_UNREGISTERED_RUNNER);

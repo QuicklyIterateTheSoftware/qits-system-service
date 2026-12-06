@@ -286,6 +286,20 @@ without a reinstall. The secret is stored because qits-idp answers it once and e
 it; it is in no view, log line or event. The target's `gitMirror` says whether it is on.
 `TargetCommissionReconcile` reaps a `node-mirror` client no row names.
 
+**A node mirror can cache artifacts too** (qits-3004). The patch's `artifactsMirror: true` has the
+same mirror container keep a read-through cache of qits-artifacts' registry and qits-mirror, and the
+runner routes its leases' maven, npm and go reads through it while it is healthy (V20,
+`target.artifacts_mirror`). The two options share ONE `node-mirror` client: the first of `gitMirror`
+and `artifactsMirror` to turn on commissions it, the row keeps it while either is on, and it is given
+back only when both are off (or the target is deleted); `TargetCommissionReconcile` keeps reaping
+only a client no row names. The `ack`'s `nodeMirror` is the full object whenever either option is on
+— `{git, artifacts: true, image, clientId, clientSecret, tokenUrl, githostUrl, eventsUrl,
+projectsUrl, registryUrl, mirrorUrl}`, `registryUrl` `https://registry.qits.<domain>` and
+`mirrorUrl` `https://mirror.qits.<domain>` from `TargetAddresses` — and `artifacts`, `registryUrl`
+and `mirrorUrl` are left out while artifacts is off, so a git-only object keeps its spelling. An
+artifacts-only target is `{git: false, artifacts: true, …}`. A moved option re-acks the serving runner,
+logged with who set it. The target's `artifactsMirror` says whether it is on.
+
 **A node mirror cache can be reset on demand** (qits-3021). Turning the option off never deletes the
 mirror's cache (its state volume on the node); `POST /system/api/targets/{id}/node-mirror/reset`
 with `{"mirror": "git"}` does, whether the option is on or off — to free the disk after turning it
@@ -298,17 +312,22 @@ generation newer than the one it applied — it sends its leases' git reads to g
 mirror container and its state volume, records the generation in its own state directory, and with
 the option on starts the mirror again from a fresh clone; the routing volume stays. The target's
 `mirrorResets.git` is `{generation, requestedAt}`; the runner's `nodeMirror` health check reports
-`resets.git`, the generation it applied, so asked and applied compare. One reset per option as the
-artifacts (qits-3004) and image (qits-3005) options land. `qits targets reset-mirror` asks it from
+`resets.git`, the generation it applied, so asked and applied compare. `{"mirror": "artifacts"}`
+(qits-3004) resets the artifacts cache the same way: `node_mirror_artifacts_reset_generation` (V20,
+with `node_mirror_artifacts_reset_at`), `nodeMirrorResets.artifacts` in every ack while it is above 0
+(`git` then rides along at its own generation, 0 included), `mirrorResets.artifacts` in the view; the
+runner drops the mirror container and its artifacts volume. `UNKNOWN_MIRROR` names both options.
+The image option (qits-3005) adds its own when it lands. `qits targets reset-mirror` asks it from
 the CLI.
 
     POST   /system/api/targets                       declare one; answers its install line, once
     GET    /system/api/targets[/{id}[/health]]       slots, reservations, maximums, used, login, ...
     PATCH  /system/api/targets/{id}                  description, reservations, maximums,
-                                                     nodeMemoryReserve, slots, gitMirror (409
+                                                     nodeMemoryReserve, slots, gitMirror,
+                                                     artifactsMirror (409
                                                      RESERVATIONS_EXCEED_TOTAL, MAXIMUM_BELOW_RESERVATION;
                                                      400 SLOTS_EXCEED_MEMORY; 502 IDP_REFUSED)
-    POST   /system/api/targets/{id}/node-mirror/reset    resetTargetNodeMirror {mirror: git}: 202,
+    POST   /system/api/targets/{id}/node-mirror/reset    resetTargetNodeMirror {mirror: git|artifacts}: 202,
                                                      the runner drops the cache at its next ack
                                                      (400 UNKNOWN_MIRROR)
     POST   /system/api/targets/{id}/slots/recalculate    recalculateTargetSlots: the total now

@@ -393,7 +393,7 @@ class TargetDoorsTest {
     assertNotNull(row.nodeMirrorGitResetAt);
     assertFalse(row.gitMirror, "a reset never moves the option");
 
-    reset(id, "{\"mirror\":\"artifacts\"}").then().statusCode(400).body("code", equalTo("UNKNOWN_MIRROR"));
+    reset(id, "{\"mirror\":\"image\"}").then().statusCode(400).body("code", equalTo("UNKNOWN_MIRROR"));
     reset(id, "{}").then().statusCode(400).body("code", equalTo("UNKNOWN_MIRROR"));
     assertEquals(2L, targets.get(id).nodeMirrorGitResetGeneration, "a refused reset raises nothing");
     reset(UUID.randomUUID(), "{\"mirror\":\"git\"}").then().statusCode(404);
@@ -411,6 +411,42 @@ class TargetDoorsTest {
           .then()
           .statusCode(202);
     }
+  }
+
+  @Test
+  void theResetDoorRaisesTheArtifactsGenerationApartFromGits() {
+    UUID id = workstation();
+    admin()
+        .get(API + "/" + id)
+        .then()
+        .statusCode(200)
+        .body("mirrorResets.artifacts.generation", equalTo(0))
+        .body("mirrorResets.artifacts.requestedAt", nullValue());
+    reset(id, "{\"mirror\":\"artifacts\"}")
+        .then()
+        .statusCode(202)
+        .body("artifactsMirror", equalTo(false))
+        .body("mirrorResets.artifacts.generation", equalTo(1))
+        .body("mirrorResets.artifacts.requestedAt", notNullValue())
+        .body("mirrorResets.git.generation", equalTo(0));
+    Target row = targets.get(id);
+    assertEquals(1L, row.nodeMirrorArtifactsResetGeneration);
+    assertNotNull(row.nodeMirrorArtifactsResetAt);
+    assertEquals(0L, row.nodeMirrorGitResetGeneration, "the git mirror's is its own");
+    assertFalse(row.artifactsMirror, "a reset never moves the option");
+  }
+
+  @Test
+  void anUnknownMirrorIsRefusedNamingBothThereAre() {
+    UUID id = workstation();
+    reset(id, "{\"mirror\":\"image\"}")
+        .then()
+        .statusCode(400)
+        .body("code", equalTo("UNKNOWN_MIRROR"))
+        .body("message", containsString("git, artifacts"));
+    Target row = targets.get(id);
+    assertEquals(0L, row.nodeMirrorGitResetGeneration);
+    assertEquals(0L, row.nodeMirrorArtifactsResetGeneration);
   }
 
   // --- the slots total: setting, memory, hello (qits-2940) -------------------------------------
@@ -827,6 +863,76 @@ class TargetDoorsTest {
     assertNull(off.nodeMirrorClientSecret);
     assertTrue(
         IdpStub.requests().contains("DELETE /idp/api/clients/" + row.nodeMirrorClientId),
+        IdpStub.requests().toString());
+  }
+
+  @Test
+  void theArtifactsMirrorSharesOneClientWithGitAndGivesItBackOnlyWhenBothAreOff() {
+    UUID id = UUID.randomUUID();
+    TargetRows.target(id, "lab", 4, "client-lab", false);
+    admin().get(API + "/" + id).then().statusCode(200).body("artifactsMirror", equalTo(false));
+    String on =
+        patch(id, "{\"artifactsMirror\":true}")
+            .then()
+            .statusCode(200)
+            .body("artifactsMirror", equalTo(true))
+            .body("gitMirror", equalTo(false))
+            .extract()
+            .asString();
+    Target row = TargetRows.reloadTarget(id);
+    assertTrue(row.artifactsMirror);
+    assertFalse(row.gitMirror);
+    assertTrue(row.nodeMirrorClientId.startsWith("target-runner-client-"), row.nodeMirrorClientId);
+    assertFalse(on.contains(row.nodeMirrorClientSecret), on);
+    String client = row.nodeMirrorClientId;
+    // The second option on keeps the one client.
+    patch(id, "{\"gitMirror\":true}")
+        .then()
+        .statusCode(200)
+        .body("gitMirror", equalTo(true))
+        .body("artifactsMirror", equalTo(true));
+    patch(id, "{\"description\":\"the lab\"}").then().statusCode(200).body("artifactsMirror", equalTo(true));
+    assertEquals(
+        1, IdpStub.requests().stream().filter("POST /idp/api/clients"::equals).count());
+    assertEquals(client, TargetRows.reloadTarget(id).nodeMirrorClientId);
+    // Artifacts off while git is on keeps it.
+    patch(id, "{\"artifactsMirror\":false}")
+        .then()
+        .statusCode(200)
+        .body("artifactsMirror", equalTo(false))
+        .body("gitMirror", equalTo(true));
+    assertEquals(client, TargetRows.reloadTarget(id).nodeMirrorClientId);
+    assertFalse(IdpStub.requests().contains("DELETE /idp/api/clients/" + client));
+    // Artifacts on again, git off: still the one client.
+    patch(id, "{\"artifactsMirror\":true,\"gitMirror\":false}")
+        .then()
+        .statusCode(200)
+        .body("artifactsMirror", equalTo(true))
+        .body("gitMirror", equalTo(false));
+    assertEquals(client, TargetRows.reloadTarget(id).nodeMirrorClientId);
+    assertFalse(IdpStub.requests().contains("DELETE /idp/api/clients/" + client));
+    assertEquals(
+        1, IdpStub.requests().stream().filter("POST /idp/api/clients"::equals).count());
+    // The last one off gives it back.
+    patch(id, "{\"artifactsMirror\":false}").then().statusCode(200).body("artifactsMirror", equalTo(false));
+    Target off = TargetRows.reloadTarget(id);
+    assertFalse(off.artifactsMirror || off.gitMirror);
+    assertNull(off.nodeMirrorClientId);
+    assertNull(off.nodeMirrorClientSecret);
+    assertTrue(
+        IdpStub.requests().contains("DELETE /idp/api/clients/" + client),
+        IdpStub.requests().toString());
+  }
+
+  @Test
+  void aDeletedTargetGivesTheArtifactsMirrorsClientBack() {
+    UUID id = UUID.randomUUID();
+    TargetRows.target(id, "lab", 4, "client-lab", false);
+    patch(id, "{\"artifactsMirror\":true}").then().statusCode(200);
+    String mirror = TargetRows.reloadTarget(id).nodeMirrorClientId;
+    admin().delete(API + "/" + id).then().statusCode(204);
+    assertTrue(
+        IdpStub.requests().contains("DELETE /idp/api/clients/" + mirror),
         IdpStub.requests().toString());
   }
 

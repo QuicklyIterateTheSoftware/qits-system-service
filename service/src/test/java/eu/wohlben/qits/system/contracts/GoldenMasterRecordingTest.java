@@ -540,8 +540,33 @@ class GoldenMasterRecordingTest {
               200,
               "{\"gitMirror\":false}",
               Map.of()),
+          // qits-3004: the artifacts option turned on and off, beside git's.
+          call(
+              ProviderStates.A_TARGET_WITHOUT_AN_ARTIFACTS_MIRROR,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"artifactsMirror\":true}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_KEEPING_AN_ARTIFACTS_MIRROR,
+              "getTarget",
+              "GET",
+              TARGET,
+              200,
+              null,
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_KEEPING_AN_ARTIFACTS_MIRROR,
+              "patchTarget",
+              "PATCH",
+              TARGET,
+              200,
+              "{\"artifactsMirror\":false}",
+              Map.of()),
           // qits-3021: a node mirror reset, asked with the option on and with it off, and refused
-          // for an option there is no reset of.
+          // for an option there is no reset of (qits-3004: artifacts is one now).
           call(
               ProviderStates.A_TARGET_KEEPING_A_NODE_MIRROR,
               "resetTargetNodeMirror",
@@ -564,6 +589,22 @@ class GoldenMasterRecordingTest {
               "POST",
               TARGET + "/node-mirror/reset",
               400,
+              "{\"mirror\":\"image\"}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_KEEPING_AN_ARTIFACTS_MIRROR,
+              "resetTargetNodeMirror",
+              "POST",
+              TARGET + "/node-mirror/reset",
+              202,
+              "{\"mirror\":\"artifacts\"}",
+              Map.of()),
+          call(
+              ProviderStates.A_TARGET_WITHOUT_AN_ARTIFACTS_MIRROR,
+              "resetTargetNodeMirror",
+              "POST",
+              TARGET + "/node-mirror/reset",
+              202,
               "{\"mirror\":\"artifacts\"}",
               Map.of()),
           call(
