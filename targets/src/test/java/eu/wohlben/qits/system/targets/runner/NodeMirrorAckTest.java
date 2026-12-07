@@ -88,7 +88,8 @@ class NodeMirrorAckTest {
             "https://projects.qits.wohlben.eu",
             "https://registry.qits.wohlben.eu",
             "https://mirror.qits.wohlben.eu",
-            null),
+            null,
+            "qits.wohlben.eu"),
         TargetRegistry.nodeMirror(artifactsRow(true), IMAGE, addresses("wohlben.eu")));
   }
 
@@ -176,7 +177,8 @@ class NodeMirrorAckTest {
             "eventsUrl",
             "projectsUrl",
             "registryUrl",
-            "mirrorUrl"),
+            "mirrorUrl",
+            "goModulePrefix"),
         java.util.List.copyOf(mirror.toWire().keySet()));
   }
 
@@ -268,5 +270,28 @@ class NodeMirrorAckTest {
   void theAcksMirrorNeverPrintsItsSecret() {
     NodeMirror on = TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu"));
     assertFalse(on.toString().contains("mirror-s3cr3t"), on.toString());
+  }
+
+  // --- the Go module prefix (qits-3357) -----------------------------------------------------------
+
+  @Test
+  void theArtifactsOptionCarriesTheGoModulePrefixOfThePublicDomain() {
+    NodeMirror mirror = TargetRegistry.nodeMirror(artifactsRow(false), IMAGE, addresses("Wohlben.EU."));
+    assertEquals("qits.wohlben.eu", mirror.goModulePrefix(), "the domain as every address uses it");
+    assertEquals("qits.wohlben.eu", mirror.toWire().get("goModulePrefix"));
+  }
+
+  @Test
+  void withoutTheArtifactsOptionThereIsNoGoModulePrefixOnTheWire() {
+    NodeMirror git = TargetRegistry.nodeMirror(row(true), IMAGE, addresses("wohlben.eu"));
+    assertNull(git.goModulePrefix());
+    assertFalse(git.toWire().containsKey("goModulePrefix"), "a git-only object keeps its spelling");
+    NodeMirror images = TargetRegistry.nodeMirror(imagesRow(), IMAGE, addresses("wohlben.eu"));
+    assertNull(images.goModulePrefix());
+    assertFalse(images.toWire().containsKey("goModulePrefix"));
+    assertEquals(NodeMirror.OFF, TargetRegistry.nodeMirror(row(false), IMAGE, addresses("wohlben.eu")));
+    assertEquals(
+        NodeMirror.OFF, TargetRegistry.nodeMirror(artifactsRow(true), IMAGE, addresses("localhost")),
+        "no public domain: no mirror, so no prefix either");
   }
 }

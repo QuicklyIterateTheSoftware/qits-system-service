@@ -1058,7 +1058,8 @@ public class TargetRegistry implements TargetPresence {
    * artifacts} since qits-3004, {@code images} since qits-3005), the image, the row's {@code
    * node-mirror} client and the platform's public addresses — githost, events and projects whichever
    * option is on; the registry while artifacts or images is (one {@code registryUrl} both share);
-   * the mirror only while artifacts is, and the image mirror only while images is, so a git-only
+   * the mirror and the Go module prefix (qits-3357) only while artifacts is, and the image mirror
+   * only while images is, so a git-only
    * object keeps the spelling it had before — while any option is on and there is a public domain;
    * else {@link NodeMirror#OFF}. The image is {@code
    * qits.system.targets.node-mirror-image} when a deployment set it (blank is unset), else the
@@ -1101,7 +1102,8 @@ public class TargetRegistry implements TargetPresence {
         addresses.projectsUrl(),
         row.artifactsMirror || row.imageMirror ? addresses.registryUrl() : null,
         row.artifactsMirror ? addresses.mirrorUrl() : null,
-        row.imageMirror ? addresses.mirrorUrl() : null);
+        row.imageMirror ? addresses.mirrorUrl() : null,
+        row.artifactsMirror ? addresses.goModulePrefix() : null);
   }
 
   private static Quarantined quarantinedFrame(String reason, Instant since) {

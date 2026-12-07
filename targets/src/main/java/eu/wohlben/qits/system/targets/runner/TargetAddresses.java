@@ -33,6 +33,9 @@ public class TargetAddresses {
 
   static final String PLATFORM_PROJECT = "qits";
 
+  /** The first label of every platform Go module path, {@code qits.<d>/…} (owner ruling, qits-3101). */
+  static final String GO_MODULE_ROOT = "qits";
+
   @Inject TargetsConfig config;
 
   public String serviceBase() {
@@ -78,6 +81,19 @@ public class TargetAddresses {
    */
   public String mirrorUrl() {
     return "https://" + mirrorHost();
+  }
+
+  /**
+   * {@code qits.<d>}: the platform's Go module prefix (qits-3357), the value qits-artifacts holds as
+   * {@code qits.artifacts.go.internal-module-prefix} ({@code qits.${QITS_DOMAIN}}). The node mirror's
+   * artifacts part answers hosted Go lookups for any other module itself. qits-system has no
+   * setting of its own for it, so it is composed from the same domain as every address here.
+   */
+  public String goModulePrefix() {
+    return GO_MODULE_ROOT + "." + publicDomain().orElseThrow(() -> new TargetRefusal(
+        503,
+        TargetRefusal.RUNNER_PLANE_UNCONFIGURED,
+        "qits-system knows no public domain, so it has no Go module prefix to give a node mirror"));
   }
 
   public String audience() {
