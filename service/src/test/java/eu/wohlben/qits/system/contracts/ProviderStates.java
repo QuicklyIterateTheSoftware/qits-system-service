@@ -361,6 +361,13 @@ public class ProviderStates {
   /** The same lease RUNNING on target {@code lab}, its work volume there, its runner connected. */
   public static final String A_RUNNING_AGENT_LEASE = "a running agent lease";
 
+  /**
+   * qits-agents' work volume {@code agent-<agentId>} on target {@code lab}, its lease ENDED, so no
+   * lease holds it (qits-3212): the state the owner's purge and an operator's list and purge are
+   * recorded in. Params as {@link #tenantLease}'s, plus {@code ownerApp} ({@code qits-agents}).
+   */
+  public static final String AN_UNUSED_AGENT_WORK_VOLUME = "an unused agent work volume";
+
   /** Target {@code lab}, its runner connected and served, no sign-in running (qits-1593). */
   public static final String A_CONNECTED_TARGET = "a connected target";
 
@@ -615,6 +622,7 @@ public class ProviderStates {
     states.put(AN_UNUSED_DESK_WORK_VOLUME, () -> tenantLease(PROJECTS, LeaseState.ENDED));
     states.put(A_QUEUED_AGENT_LEASE, () -> tenantLease(AGENTS, LeaseState.QUEUED));
     states.put(A_RUNNING_AGENT_LEASE, () -> tenantLease(AGENTS, LeaseState.RUNNING));
+    states.put(AN_UNUSED_AGENT_WORK_VOLUME, this::anUnusedAgentWorkVolume);
     states.put(A_CONNECTED_TARGET, this::aConnectedTarget);
     states.put(A_CLAUDE_SIGN_IN_AWAITING_ITS_CODE, this::aClaudeSignInAwaitingItsCode);
     states.put(A_CONNECTED_TARGET_WITH_LEASES, this::aConnectedTargetWithLeases);
@@ -1168,6 +1176,13 @@ public class ProviderStates {
     if (placed) {
       params.put("targetId", TARGET_ID);
     }
+    return new Setup(params);
+  }
+
+  /** {@link #AN_UNUSED_AGENT_WORK_VOLUME}: the AGENT tenant's ENDED lease, and its owner app as a param. */
+  private Setup anUnusedAgentWorkVolume() {
+    Map<String, String> params = new TreeMap<>(tenantLease(AGENTS, LeaseState.ENDED).params());
+    params.put("ownerApp", AGENTS.app());
     return new Setup(params);
   }
 

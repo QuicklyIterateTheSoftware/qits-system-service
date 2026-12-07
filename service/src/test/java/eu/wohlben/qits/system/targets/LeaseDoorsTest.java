@@ -1,6 +1,7 @@
 package eu.wohlben.qits.system.targets;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
@@ -16,6 +17,7 @@ import eu.wohlben.qits.runner.protocol.Ack;
 import eu.wohlben.qits.system.targets.control.LeaseSpecs;
 
 import eu.wohlben.qits.system.targets.control.TargetAllocation;
+import eu.wohlben.qits.system.targets.control.WorkVolumes;
 import eu.wohlben.qits.system.targets.entity.Lease;
 import eu.wohlben.qits.system.targets.entity.LeaseState;
 import eu.wohlben.qits.system.targets.entity.SlotType;
@@ -48,6 +50,8 @@ class LeaseDoorsTest {
   static final String AGENT_IMAGE = "registry.qits.wohlben.eu/qits/agent:2026.1";
 
   @Inject TargetAllocation allocation;
+
+  @Inject WorkVolumes workVolumes;
 
   @Inject ContractBearers bearers;
 
@@ -691,5 +695,203 @@ class LeaseDoorsTest {
     assertEquals(
         java.util.List.of("qits-system-runner-work-ws-17-" + target.toString().substring(0, 8)),
         allocation.estateOf(target).purges());
+  }
+
+  // --- the relaxed purge and the operator's doors (qits-3212) ------------------------------------
+
+  private static final String VOLUMES = "/system/api/work-volumes";
+
+  /** {@code ownerApp}'s volume for {@code workKey} on {@code target}; answers its name. */
+  private static String volume(UUID target, String ownerApp, String workKey) {
+    String name = "qits-system-runner-work-" + workKey + "-" + target.toString().substring(0, 8);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              WorkVolume volume = new WorkVolume();
+              volume.ownerApp = ownerApp;
+              volume.workKey = workKey;
+              volume.targetId = target;
+              volume.volumeName = name;
+              volume.createdAt = Instant.now();
+              volume.persist();
+            });
+    return name;
+  }
+
+  /** A lease of {@code ownerApp} in {@code state} carrying {@code workKey}. */
+  private static UUID leaseOf(
+      SlotType type, String ownerApp, String workKey, LeaseState state, UUID target) {
+    UUID id = UUID.randomUUID();
+    TargetRows.lease(id, type, ownerApp, workKey, state, state == LeaseState.QUEUED ? null : target);
+    QuarkusTransaction.requiringNew()
+        .run(() -> Lease.<Lease>findById(id).workKey = workKey);
+    return id;
+  }
+
+  private static List<TargetAudit> purgeAudit() {
+    return TargetRows.allAudit().stream()
+        .filter(row -> "WORK_VOLUME_PURGE".equals(row.operation))
+        .toList();
+  }
+
+  @Test
+  void aQueuedLeaseNoLongerHoldsItsWorkVolumeAndWaitsForThePurge() {
+    UUID target = UUID.randomUUID();
+    TargetRows.target(target, "lab", 4, "client-lab", false);
+    String name = volume(target, "qits-workspaces", "ws-17");
+    UUID queued = leaseOf(SlotType.WORKSPACE, "qits-workspaces", "ws-17", LeaseState.QUEUED, target);
+    service("dev-qits-workspaces")
+        .delete(VOLUMES + "/ws-17")
+        .then()
+        .statusCode(202)
+        .body("volumeName", equalTo(name))
+        .body("purgeRequestedAt", notNullValue());
+    assertEquals(List.of(name), allocation.estateOf(target).purges());
+
+    allocation.pass();
+    Lease waiting = TargetRows.reload(queued);
+    assertEquals(LeaseState.QUEUED, waiting.state);
+    assertEquals("its work volume is being purged", waiting.detail);
+
+    // The runner reports the volume gone: the row is reaped, and the next pass no longer holds the
+    // lease for the purge (it is placed afresh, here held only by the unsigned-in target).
+    assertEquals(1, workVolumes.onVolumes(target, List.of()));
+    assertNull(
+        QuarkusTransaction.requiringNew()
+            .call(() -> WorkVolume.findById(new WorkVolume.Key("qits-workspaces", "ws-17"))));
+    allocation.pass();
+    assertFalse(
+        "its work volume is being purged".equals(TargetRows.reload(queued).detail),
+        "a reaped volume no longer holds its queued lease");
+  }
+
+  @Test
+  void aPlacedLeaseOfAnyLiveStateStillHoldsItsWorkVolume() {
+    UUID target = UUID.randomUUID();
+    TargetRows.target(target, "lab", 4, "client-lab", false);
+    volume(target, "qits-workspaces", "ws-17");
+    for (LeaseState state :
+        List.of(
+            LeaseState.GRANTED,
+            LeaseState.RUNNING,
+            LeaseState.EXITED,
+            LeaseState.FAILED,
+            LeaseState.ENDING)) {
+      UUID id = leaseOf(SlotType.WORKSPACE, "qits-workspaces", "ws-17", state, target);
+      service("dev-qits-workspaces")
+          .delete(VOLUMES + "/ws-17")
+          .then()
+          .statusCode(409)
+          .body("code", equalTo("WORK_VOLUME_IN_USE"));
+      operator("an-operator", "qits:admin")
+          .delete(VOLUMES + "/qits-workspaces/ws-17")
+          .then()
+          .statusCode(409)
+          .body("code", equalTo("WORK_VOLUME_IN_USE"));
+      QuarkusTransaction.requiringNew().run(() -> Lease.<Lease>findById(id).state = LeaseState.ENDED);
+    }
+    assertTrue(allocation.estateOf(target).purges().isEmpty(), "nothing was marked");
+    List<TargetAudit> audit = purgeAudit();
+    assertEquals(5, audit.size(), "every refused operator purge is recorded");
+    assertTrue(audit.stream().allMatch(row -> "WORK_VOLUME_IN_USE".equals(row.outcome)));
+    assertTrue(audit.stream().allMatch(row -> target.equals(row.targetId)));
+  }
+
+  @Test
+  void anOperatorListsEveryWorkVolumeFilteredByOwnerAndTarget() {
+    UUID lab = UUID.randomUUID();
+    UUID box = UUID.randomUUID();
+    TargetRows.target(lab, "lab", 4, "client-lab", false);
+    TargetRows.target(box, "box", 4, "client-box", false);
+    volume(lab, "qits-workspaces", "ws-2");
+    volume(box, "qits-workspaces", "ws-1");
+    volume(lab, "qits-agents", "agent-1");
+    operator("an-operator", "qits:admin")
+        .get(VOLUMES)
+        .then()
+        .statusCode(200)
+        .body("ownerApp", contains("qits-agents", "qits-workspaces", "qits-workspaces"))
+        .body("workKey", contains("agent-1", "ws-1", "ws-2"));
+    operator("dev-qits-desk-7", "qits:desk-admin")
+        .get(VOLUMES + "?ownerApp=qits-workspaces")
+        .then()
+        .statusCode(200)
+        .body("workKey", contains("ws-1", "ws-2"));
+    operator("an-agent-admin", "qits:admin-agent")
+        .get(VOLUMES + "?targetId=" + lab)
+        .then()
+        .statusCode(200)
+        .body("workKey", contains("agent-1", "ws-2"));
+    operator("an-operator", "qits:admin")
+        .get(VOLUMES + "?ownerApp=qits-workspaces&targetId=" + box)
+        .then()
+        .statusCode(200)
+        .body("workKey", contains("ws-1"))
+        .body("[0].targetId", equalTo(box.toString()));
+    operator("an-operator", "qits:admin").get(VOLUMES + "?targetId=lab").then().statusCode(400);
+  }
+
+  @Test
+  void anOperatorPurgesAnyOwnersWorkVolumeAndEveryCallIsAudited() {
+    UUID target = UUID.randomUUID();
+    TargetRows.target(target, "lab", 4, "client-lab", false);
+    String name = volume(target, "qits-agents", "agent-1");
+    leaseOf(SlotType.AGENT, "qits-agents", "agent-1", LeaseState.QUEUED, target);
+
+    operator("an-operator", "qits:admin")
+        .delete(VOLUMES + "/qits-agents/agent-2")
+        .then()
+        .statusCode(404);
+    operator("dev-qits-desk-7", "qits:desk-admin")
+        .delete(VOLUMES + "/qits-agents/agent-1")
+        .then()
+        .statusCode(202)
+        .body("ownerApp", equalTo("qits-agents"))
+        .body("workKey", equalTo("agent-1"))
+        .body("volumeName", equalTo(name))
+        .body("targetId", equalTo(target.toString()))
+        .body("purgeRequestedAt", notNullValue());
+    assertEquals(List.of(name), allocation.estateOf(target).purges());
+    operator("an-operator", "qits:admin")
+        .delete(VOLUMES + "/qits-agents/agent-1")
+        .then()
+        .statusCode(202);
+
+    List<TargetAudit> audit = purgeAudit();
+    assertEquals(3, audit.size());
+    TargetAudit missing = audit.get(0);
+    assertEquals("NOT_FOUND", missing.outcome);
+    assertNull(missing.targetId);
+    assertEquals("qits-agents/agent-2", missing.resource);
+    TargetAudit purged = audit.get(1);
+    assertEquals("PURGE_REQUESTED", purged.outcome);
+    assertEquals("dev-qits-desk-7", purged.actor);
+    assertEquals("qits:desk-admin", purged.roles);
+    assertEquals(target, purged.targetId);
+    assertNull(purged.leaseId);
+    assertEquals(name, purged.resource);
+    assertTrue(purged.args.contains("\"ownerApp\""), purged.args);
+    assertTrue(purged.args.contains("agent-1"), purged.args);
+    assertEquals("NOOP", audit.get(2).outcome, "a repeated purge is recorded, and moves nothing");
+  }
+
+  @Test
+  void anAgentOrAServiceAloneOpensNoOperatorDoorAndAnotherTenantSeesNoVolume() {
+    UUID target = UUID.randomUUID();
+    TargetRows.target(target, "lab", 4, "client-lab", false);
+    volume(target, "qits-workspaces", "ws-17");
+    for (String role : List.of("qits:agent", "qits:system")) {
+      operator("dyn-agent", role).get(VOLUMES).then().statusCode(403);
+      operator("dev-qits-workspaces", role)
+          .delete(VOLUMES + "/qits-workspaces/ws-17")
+          .then()
+          .statusCode(403);
+    }
+    operator("dyn-agent", "qits:agent").delete(VOLUMES + "/ws-17").then().statusCode(403);
+    // The one-segment door is still the tenant's own: another tenant has no such volume.
+    service("dev-qits-projects").delete(VOLUMES + "/ws-17").then().statusCode(404);
+    service("dev-qits-agents").delete(VOLUMES + "/ws-17").then().statusCode(404);
+    assertTrue(allocation.estateOf(target).purges().isEmpty());
+    assertTrue(purgeAudit().isEmpty(), "a refused role is never an operator's call");
   }
 }

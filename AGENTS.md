@@ -173,6 +173,13 @@ that outlive an edge outage, and FAILED would have the returning runner remove t
 RUNNING lease whose target holds no connection is ENDED at once, never ENDING: no runner is there to
 report the container gone.
 
+**A purge is refused only while a placed lease holds the volume** (qits-3212). `WorkVolumes.IN_USE`
+— GRANTED, RUNNING, EXITED, FAILED, ENDING — is the one list both purges check; a QUEUED lease of the
+same work waits on the mark (`TargetAllocation`'s `VOLUME_PURGING` detail) and is placed afresh once
+the row is reaped. The operator's doors on `WorkVolumeController` (`GET /work-volumes`, `DELETE
+/work-volumes/{ownerApp}/{workKey}`) take the operator roles, and the purge writes a
+`WORK_VOLUME_PURGE` `target_audit` row for every call, refused ones included, like an operator's end.
+
 **Connected means heard from, not merely a socket open** (qits-2944). A sleeping machine sends no
 FIN, so its socket stayed open here ~16 minutes and the target read as connected: its lease's end
 went ENDING and the deadline quarantined it. `TargetRegistry.closeSilent(Instant)` drops every

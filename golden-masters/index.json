@@ -3081,6 +3081,82 @@
       ]
     },
     {
+      "name": "an unused agent work volume",
+      "slug": "an-unused-agent-work-volume",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-agents",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerApp": "qits-agents",
+        "ownerRef": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "agent-00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listWorkVolumes",
+          "method": "GET",
+          "path": "/system/api/work-volumes",
+          "status": 200,
+          "file": "an-unused-agent-work-volume/listWorkVolumes.json",
+          "frozen": {
+            "ids": [
+              "$[*].targetId"
+            ],
+            "instants": [],
+            "strings": [
+              "$[*].workKey",
+              "$[*].volumeName"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "purgeWorkVolume",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 202,
+          "file": "an-unused-agent-work-volume/purgeWorkVolume.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [
+              "$.workKey",
+              "$.volumeName"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "purgeWorkVolumeAsOperator",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{ownerApp}/{workKey}",
+          "status": 202,
+          "file": "an-unused-agent-work-volume/purgeWorkVolumeAsOperator.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [
+              "$.workKey",
+              "$.volumeName"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "an unused desk work volume",
       "slug": "an-unused-desk-work-volume",
       "params": {

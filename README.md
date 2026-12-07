@@ -360,7 +360,9 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     GET    /system/api/leases[/{id}]                 listLeases / getLease; a service sees its own; no ENDED without state=ENDED
     PUT    /system/api/leases/{id}/spec              replaceLeaseSpec: a roll
     DELETE /system/api/leases/{id}[?reason=]         endLease: ENDING, then ENDED; operators end any
-    DELETE /system/api/work-volumes/{workKey}        purgeWorkVolume
+    DELETE /system/api/work-volumes/{workKey}        purgeWorkVolume: the caller's own; 202
+    GET    /system/api/work-volumes?ownerApp=&targetId=   listWorkVolumes: operators, every owner's
+    DELETE /system/api/work-volumes/{ownerApp}/{workKey}  purgeWorkVolumeAsOperator: any owner's; audited
     GET    /system/api/targets/{id}/docker/containers[/{name}]   ps -a / inspect (secrets ***)
     GET    /system/api/targets/{id}/docker/containers/{name}/logs?tail=&since=   text/plain
     POST   /system/api/targets/{id}/docker/containers/{name}/exec    {argv, timeoutSeconds}
@@ -399,6 +401,21 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   at once — the stuck-lease door — and a lease an operator moves carries `detail = "ended by
   <principal>[: <reason>]"`. Every operator call, a refused one too, is a `target_audit` row
   (`LEASE_END`; outcome ENDED, ENDING, NOOP or NOT_FOUND).
+- **Purging a work volume** (`control/WorkVolumes`): its owner purges its own (`DELETE
+  /work-volumes/{workKey}`, `qits:system`); an operator (`qits:admin`, `qits:admin-agent`,
+  `qits:desk-admin`) lists every volume (`GET /work-volumes`, ordered by owner then work key,
+  `?ownerApp=` and `?targetId=` filtering) and purges any owner's (`DELETE
+  /work-volumes/{ownerApp}/{workKey}`, qits-3212); `qits:agent` or `qits:system` alone opens neither
+  operator door. A purge marks the row (`purgeRequestedAt`), the target's estate carries it in
+  `purges`, and the row goes once the runner's inventory no longer lists the volume. Either purge is
+  404 for no such volume and 409 `WORK_VOLUME_IN_USE` while a lease of that work is GRANTED, RUNNING,
+  EXITED, FAILED or ENDING. A QUEUED lease does not hold it: it waits with `detail = "its work volume
+  is being purged"` until the row is reaped, then is placed afresh, its new volume wherever it lands.
+  Every operator purge, a refused one too, is a `target_audit` row (`WORK_VOLUME_PURGE`, resource the
+  volume's name, `args {ownerApp, workKey}`, outcome PURGE_REQUESTED, NOOP, NOT_FOUND or
+  WORK_VOLUME_IN_USE). There is no re-pin door: a purge is the un-pin. A volume on an offline target
+  stays purge-marked until its runner reports again; for a dead target, deleting the target
+  (`Targets.delete` drops its `work_volume` rows) remains the way out.
 - **ENDING has a deadline** (`control/LeaseEndingDeadline`): past `ending_since +
   qits.system.leases.ending-deadline` (PT10M) its target's estate is sent once more; past that nudge
   `+ ending-grace` (PT2M) — or at the deadline, when the target is not connected — it is ENDED with

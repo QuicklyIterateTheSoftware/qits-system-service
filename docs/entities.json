@@ -628,9 +628,9 @@
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$WorkVolumeDto",
-          "kind" : "assembler",
+          "kind" : "mapper",
           "via" : null,
-          "site" : "WorkVolumeController.purge(String)"
+          "site" : "WorkVolumeController.view(WorkVolume)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.control.TargetAllocation$Capacity",
@@ -649,9 +649,25 @@
           "cardinality" : "single"
         },
         {
+          "operationId" : "listWorkVolumes",
+          "method" : "GET",
+          "path" : "/work-volumes",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$WorkVolumeDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
+        },
+        {
           "operationId" : "purgeWorkVolume",
           "method" : "DELETE",
           "path" : "/work-volumes/{workKey}",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$WorkVolumeDto",
+          "kind" : "schema",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "purgeWorkVolumeAsOperator",
+          "method" : "DELETE",
+          "path" : "/work-volumes/{ownerApp}/{workKey}",
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$WorkVolumeDto",
           "kind" : "schema",
           "cardinality" : "single"

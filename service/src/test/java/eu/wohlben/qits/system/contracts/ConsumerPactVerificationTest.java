@@ -391,6 +391,11 @@ class ConsumerPactVerificationTest {
     return states.params(ProviderStates.A_RUNNING_AGENT_LEASE);
   }
 
+  @State(ProviderStates.AN_UNUSED_AGENT_WORK_VOLUME)
+  Map<String, String> anUnusedAgentWorkVolume() {
+    return states.params(ProviderStates.AN_UNUSED_AGENT_WORK_VOLUME);
+  }
+
   @State(ProviderStates.A_CONNECTED_TARGET)
   Map<String, String> aConnectedTarget() {
     return states.params(ProviderStates.A_CONNECTED_TARGET);

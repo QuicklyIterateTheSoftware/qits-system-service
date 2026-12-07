@@ -43,6 +43,12 @@ public class TargetAuditLog {
    */
   public static final String LEASE_ABANDONED = "LEASE_ABANDONED";
 
+  /**
+   * An operator's purge of a work volume, any owner's (qits-3212): {@code resource} the volume's
+   * name, {@code args {ownerApp, workKey}}.
+   */
+  public static final String WORK_VOLUME_PURGE = "WORK_VOLUME_PURGE";
+
   /** The most rows one read answers. */
   public static final int MAX_READ = 500;
 

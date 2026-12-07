@@ -137,12 +137,12 @@ class GoldenMasterRecordingTest {
             "00000000-0000-4000-8000-000000000004",
             "desk-00000000-0000-4000-8000-000000000004",
             ProviderStates.DESK_IMAGE));
-    // qits-agents' AGENT leases (qits-2519): the lease states only, no unused work volume yet.
+    // qits-agents' AGENT leases (qits-2519) and, since qits-3212, its unused work volume's purge.
     all.addAll(
         tenant(
             ProviderStates.A_QUEUED_AGENT_LEASE,
             ProviderStates.A_RUNNING_AGENT_LEASE,
-            null,
+            ProviderStates.AN_UNUSED_AGENT_WORK_VOLUME,
             "AGENT",
             "00000000-0000-4000-8000-000000000004",
             "agent-00000000-0000-4000-8000-000000000004",
@@ -810,6 +810,23 @@ class GoldenMasterRecordingTest {
               202,
               null,
               BEARER),
+          // --- the work volumes, as the operator (qits-3212): every one, and any owner's purge ---
+          call(
+              ProviderStates.AN_UNUSED_AGENT_WORK_VOLUME,
+              "listWorkVolumes",
+              "GET",
+              API + "/work-volumes",
+              200,
+              null,
+              Map.of()),
+          call(
+              ProviderStates.AN_UNUSED_AGENT_WORK_VOLUME,
+              "purgeWorkVolumeAsOperator",
+              "DELETE",
+              API + "/work-volumes/{ownerApp}/{workKey}",
+              202,
+              null,
+              Map.of()),
           // --- the docker doors and a lease's log (qits-1936), as the operator ---
           lease("leaseLogs", "GET", LEASE + "/logs", null),
           lease("targetAudit", "GET", DOCKER + "/audit", null),

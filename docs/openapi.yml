@@ -3347,6 +3347,86 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
         - qits:system
+  /system/api/work-volumes:
+    get:
+      summary: "Every work volume, ordered by owner then work key; an operator's read\
+        \ (qits:admin, qits:admin-agent, qits:desk-admin)"
+      operationId: listWorkVolumes
+      parameters:
+      - description: "Only this owner's volumes (qits-workspaces, qits-projects, qits-agents)"
+        name: ownerApp
+        in: query
+        schema:
+          type: string
+      - description: Only the volumes on this target (its UUID)
+        name: targetId
+        in: query
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The work volumes the filter names
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkVolume"
+        "400":
+          description: targetId is not a UUID
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Work Volume Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+  /system/api/work-volumes/{ownerApp}/{workKey}:
+    delete:
+      summary: "Purge any owner's work volume: the same mark and refusals as the owner's\
+        \ purge, and a target_audit row (WORK_VOLUME_PURGE) for every call. An operator's\
+        \ door (qits:admin, qits:admin-agent, qits:desk-admin); there is no re-pin,\
+        \ a purge is the un-pin"
+      operationId: purgeWorkVolumeAsOperator
+      parameters:
+      - name: ownerApp
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: workKey
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "202":
+          description: Marked; the runner removes it with the next estate. A volume
+            on an offline target stays marked until its runner reports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkVolume"
+        "404":
+          description: That owner has no such work volume
+        "409":
+          description: "WORK_VOLUME_IN_USE: a lease of that work is GRANTED, RUNNING,\
+            \ EXITED, FAILED or ENDING; a QUEUED one does not hold it"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Work Volume Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
   /system/api/work-volumes/{workKey}:
     delete:
       summary: Purge the caller's work volume on its target
@@ -3369,7 +3449,8 @@ paths:
         "404":
           description: The caller has no such work volume
         "409":
-          description: "WORK_VOLUME_IN_USE: a live lease uses it"
+          description: "WORK_VOLUME_IN_USE: a lease of that work is GRANTED, RUNNING,\
+            \ EXITED, FAILED or ENDING; a QUEUED one does not hold it"
         "401":
           description: Not Authorized
       tags:
