@@ -94,18 +94,7 @@ class ConsumerPactVerificationTest {
    * when every consumer version the gate verifies holds; an entry stays only while its version is
    * pinned, deployed or a rollback target of its consumer.
    */
-  static final List<KnownWrong> KNOWN_WRONG =
-      List.of(
-          // qits-3004: the CLI released with qits-3021 used "artifacts" as its example of an unknown
-          // mirror; qits-3004 made it a real one, so the reset answers 202, not 400. The CLI's next
-          // pact names a mirror that does not exist; this entry goes once 2026.1206.233354 is no
-          // longer deployed.
-          new KnownWrong(
-              "qits-platform-access-monorepo",
-              "2026.1206.233354",
-              "qits targets reset-mirror: resetTargetNodeMirror",
-              "a declared target",
-              "its unknown-mirror example is \"artifacts\", a real mirror since qits-3004"));
+  static final List<KnownWrong> KNOWN_WRONG = List.of();
 
   @jakarta.inject.Inject eu.wohlben.qits.system.targets.ContractBearers bearers;
 
