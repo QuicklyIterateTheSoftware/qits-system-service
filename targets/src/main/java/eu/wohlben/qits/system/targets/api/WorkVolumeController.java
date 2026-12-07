@@ -9,8 +9,10 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
+import eu.wohlben.qits.system.targets.entity.SlotType;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -33,6 +35,10 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
  * refused while a lease of that work is GRANTED, RUNNING, EXITED, FAILED or ENDING; a QUEUED one
  * waits for the purge to finish and is then placed afresh. A purge is the un-pin: there is no
  * re-pin door.
+ *
+ * <p>A RELEASE tenant holds its request's volume before any lease mounts it ({@code PUT
+ * /{workKey}}, qits-3371): the volume is placed on a target that offers release memory, and every
+ * lease of that work goes there. It ends with the owner's purge.
  */
 @Path("/work-volumes")
 @Produces(MediaType.APPLICATION_JSON)
@@ -52,6 +58,39 @@ public class WorkVolumeController {
   @Inject OwnerIdentity owners;
 
   @Inject SecurityIdentity identity;
+
+  @PUT
+  @Path("/{workKey}")
+  @RolesAllowed(SYSTEM)
+  @Operation(
+      operationId = "holdWorkVolume",
+      summary =
+          "Hold the caller's work volume with no lease (qits-3371): a RELEASE tenant's volume for a"
+              + " release request, kept until the caller purges it. Placed on the available target"
+              + " with the most free release memory; every lease of that work is pinned there. An"
+              + " existing volume is answered as it is")
+  @APIResponse(
+      responseCode = "201",
+      description = "Held; the target's runner makes it with its next estate",
+      content = @Content(schema = @Schema(implementation = TargetViews.WorkVolumeDto.class)))
+  @APIResponse(
+      responseCode = "200",
+      description = "Already held",
+      content = @Content(schema = @Schema(implementation = TargetViews.WorkVolumeDto.class)))
+  @APIResponse(responseCode = "400", description = "A malformed work key")
+  @APIResponse(responseCode = "403", description = "NOT_A_TENANT, or SLOT_TYPE_NOT_YOURS: not a RELEASE tenant")
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "WORK_VOLUME_PURGING: the volume is being purged; NO_RELEASE_TARGET: no available target"
+              + " offers release memory")
+  public Response hold(@PathParam("workKey") String workKey) {
+    String owner = owners.requireTenantOf(identity, SlotType.RELEASE);
+    WorkVolumes.Commissioned held = volumes.commission(owner, workKey);
+    return Response.status(held.created() ? Response.Status.CREATED : Response.Status.OK)
+        .entity(view(held.volume()))
+        .build();
+  }
 
   @DELETE
   @Path("/{workKey}")

@@ -285,6 +285,16 @@ class LeaseEndingDeadlineTest {
   }
 
   @Test
+  void aTargetGonePastTheAbsentDeadlineHasItsRunningReleaseLeaseFailed() {
+    // qits-3371: a release step is a run like a CI step, so its owner learns it did not finish.
+    UUID step = UUID.randomUUID();
+    TargetRows.lease(step, SlotType.RELEASE, "qits-release", "rr-1-build", LeaseState.RUNNING, target);
+    Instant started = presence.absentSince(target).orElseThrow();
+    assertEquals(List.of(step), deadline.sweep(started.plus(ABSENT)).abandoned());
+    assertEquals(LeaseState.FAILED, TargetRows.reload(step).state);
+  }
+
+  @Test
   void aTargetGonePastTheAbsentDeadlineKeepsItsWorkspaceDeskAndAgentLeasesRunning() {
     // An edge outage longer than the deadline must not kill agent sessions: only the CI lease and
     // the ENDING one, whose owner asked for the end, are settled.

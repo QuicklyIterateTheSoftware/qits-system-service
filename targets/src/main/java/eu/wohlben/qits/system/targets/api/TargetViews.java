@@ -248,7 +248,27 @@ public class TargetViews {
                       + " /system/api/targets/{id}/node-mirror/reset, applied by the runner at its"
                       + " next ack; the runner's nodeMirror health check reports the generation it"
                       + " applied")
-          Map<String, MirrorReset> mirrorResets) {}
+          Map<String, MirrorReset> mirrorResets,
+      @Schema(
+              description =
+                  "The release memory the target offers to RELEASE leases, in MB (qits-3371); null"
+                      + " when it offers none. Set by PATCH releaseMemory")
+          ReleaseMemory releaseMemory) {}
+
+  /**
+   * A target's release memory (qits-3371): what it offers and what its RELEASE leases take, in MB.
+   */
+  @Schema(name = "TargetReleaseMemory")
+  public record ReleaseMemory(
+      @Schema(description = "The MB it offers; held back from the memory of every other lease")
+          int total,
+      @Schema(description = "The MB its GRANTED, RUNNING and ENDING RELEASE leases take") int used,
+      @Schema(description = "total less used, never below 0") int free) {
+
+    static ReleaseMemory of(Integer total, int used) {
+      return total == null ? null : new ReleaseMemory(total, used, Math.max(0, total - used));
+    }
+  }
 
   /**
    * One node mirror option's reset (qits-3021): the generation the latest ask raised it to (0:
@@ -376,7 +396,12 @@ public class TargetViews {
               description =
                   "The refresh counter: each refresh raises it by one and the runner recreates the"
                       + " container, keeping its work volume; 0 is never refreshed")
-          long generation) {}
+          long generation,
+      @Schema(
+              description =
+                  "The MB of release memory a RELEASE lease takes (qits-3371); 0 is a checkout or"
+                      + " dependency step, which takes none. Null on every other type")
+          Integer releaseMemory) {}
 
   @Schema(name = "WorkVolume")
   public record WorkVolumeDto(
@@ -481,7 +506,10 @@ public class TargetViews {
         target.gitMirror,
         target.artifactsMirror,
         target.imageMirror,
-        mirrorResets(target));
+        mirrorResets(target),
+        ReleaseMemory.of(
+            target.maxReleaseMemory,
+            target.maxReleaseMemory == null ? 0 : allocation.releaseUsed(target.id)));
   }
 
   /**
@@ -556,7 +584,8 @@ public class TargetViews {
         lease.oomKilled,
         Leases.resolvers(lease.resolvers),
         lease.resolversStale,
-        lease.generation);
+        lease.generation,
+        lease.releaseMemory);
   }
 
   public static WarmImageDto view(WarmImage row) {

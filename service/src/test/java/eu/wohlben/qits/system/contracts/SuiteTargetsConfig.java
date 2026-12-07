@@ -70,6 +70,11 @@ record SuiteTargetsConfig(String idpUrl, String clientId, String secret) impleme
   }
 
   @Override
+  public Release release() {
+    return () -> "1g";
+  }
+
+  @Override
   public LoginIssues loginIssues() {
     return new LoginIssues() {
       @Override

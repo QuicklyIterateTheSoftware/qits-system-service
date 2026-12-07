@@ -147,6 +147,45 @@ class GoldenMasterRecordingTest {
             "00000000-0000-4000-8000-000000000004",
             "agent-00000000-0000-4000-8000-000000000004",
             ProviderStates.AGENT_IMAGE));
+    // qits-release's RELEASE leases (qits-3371): MB of release memory, and a volume held with no
+    // lease for a release request's whole life, then purged.
+    all.addAll(
+        tenant(
+            ProviderStates.A_QUEUED_RELEASE_LEASE,
+            ProviderStates.A_RUNNING_RELEASE_LEASE,
+            ProviderStates.A_HELD_RELEASE_WORK_VOLUME,
+            "RELEASE",
+            "rr-1-checkout",
+            "rr-1",
+            ProviderStates.RELEASE_IMAGE,
+            ",\"releaseMemory\":0"));
+    all.add(
+        call(
+            ProviderStates.A_TARGET_OFFERING_RELEASE_MEMORY,
+            "holdWorkVolume",
+            "PUT",
+            API + "/work-volumes/{workKey}",
+            201,
+            null,
+            BEARER));
+    all.add(
+        call(
+            ProviderStates.A_HELD_RELEASE_WORK_VOLUME,
+            "holdWorkVolume",
+            "PUT",
+            API + "/work-volumes/{workKey}",
+            200,
+            null,
+            BEARER));
+    all.add(
+        call(
+            ProviderStates.A_RUNNING_RELEASE_LEASE,
+            "getTargetCapacity",
+            "GET",
+            API + "/targets/capacity?slotType=RELEASE",
+            200,
+            null,
+            BEARER));
     return List.copyOf(all);
   }
 
@@ -164,6 +203,19 @@ class GoldenMasterRecordingTest {
       String newRef,
       String newWorkKey,
       String image) {
+    return tenant(queued, running, unused, type, newRef, newWorkKey, image, "");
+  }
+
+  /** {@link #tenant} with {@code extra} members in the create's body, such as a RELEASE lease's MB. */
+  private static List<Interaction> tenant(
+      String queued,
+      String running,
+      String unused,
+      String type,
+      String newRef,
+      String newWorkKey,
+      String image,
+      String extra) {
     String spec =
         "{\"image\":\""
             + image
@@ -185,6 +237,7 @@ class GoldenMasterRecordingTest {
                 + newWorkKey
                 + "\",\"priority\":0,\"spec\":"
                 + spec
+                + extra
                 + "}",
             BEARER));
     for (String state : List.of(queued, running)) {

@@ -96,6 +96,14 @@ public class Targets {
   }
 
   /**
+   * A patch's release memory (qits-3371): {@code mb} sets what the target offers to RELEASE leases,
+   * a null {@code mb} offers none. A patch that does not name it passes no {@code ReleaseMemory}.
+   */
+  public record ReleaseMemory(Integer mb) {
+    public static final ReleaseMemory NONE = new ReleaseMemory(null);
+  }
+
+  /**
    * A patch's node mirror options (qits-3003 git, qits-3004 artifacts, qits-3005 images): each
    * {@code true}, {@code false} or null (left as it is), with the {@code node-mirror} client the
    * caller commissioned beforehand ({@code idp/TargetRunnerCommissioner#nodeMirrorClient}) when the
@@ -409,6 +417,25 @@ public class Targets {
       NodeMemoryReserve reserve,
       SlotsSetting setting,
       MirrorOptions mirrors) {
+    return patch(id, description, reservations, maximums, reserve, setting, mirrors, null);
+  }
+
+  /**
+   * {@link #patch(UUID, String, Reservations, Maximums, NodeMemoryReserve, SlotsSetting,
+   * MirrorOptions)} and the release memory (qits-3371): null leaves it. A new release memory is held
+   * back from the target's memory, so it recalculates the total and is judged like a reserve: 400
+   * {@link TargetRefusal#RELEASE_MEMORY_EXCEEDS_MEMORY} above the memory less the reserve, and 400
+   * {@link TargetRefusal#SLOTS_EXCEED_MEMORY} when what is left can no longer hold the slot settings.
+   */
+  public Patched patch(
+      UUID id,
+      String description,
+      Reservations reservations,
+      Maximums maximums,
+      NodeMemoryReserve reserve,
+      SlotsSetting setting,
+      MirrorOptions mirrors,
+      ReleaseMemory release) {
     requireDescription(description);
     requireNodeMemoryReserve(reserve);
     requireReservations(reservations);
@@ -475,10 +502,18 @@ public class Targets {
                   if (setting != null) {
                     target.slotsSetting = setting.slots();
                   }
-                  if (reservations != null || maximums != null || reserve != null || setting != null) {
+                  if (release != null) {
+                    target.maxReleaseMemory = release.mb();
+                    requireReleaseMemoryFits(target, globalReserve);
+                  }
+                  if (reservations != null
+                      || maximums != null
+                      || reserve != null
+                      || setting != null
+                      || release != null) {
                     moved[0] = recalculateInTransaction(target, globalReserve);
                   }
-                  if (reservations != null || maximums != null || setting != null) {
+                  if (reservations != null || maximums != null || setting != null || release != null) {
                     requireReservationsWithinTotal(target);
                     requireMaximumsCoverReservations(target);
                     requireMemoryHoldsSlots(target, globalReserve);
@@ -1221,6 +1256,25 @@ public class Targets {
               + " slot(s) of target "
               + target.name
               + "'s total");
+    }
+  }
+
+  /**
+   * 400 {@link TargetRefusal#RELEASE_MEMORY_EXCEEDS_MEMORY} when {@code target}'s release memory is
+   * above its memory less its node memory reserve (qits-3371). A target that reports no memory is
+   * not checked.
+   */
+  static void requireReleaseMemoryFits(Target target, long reserveBytes) {
+    Long capacity = TargetAllocation.capacityBeforeReleaseOf(target, reserveBytes);
+    if (capacity != null && target.releaseMemoryBytes() > capacity) {
+      throw TargetRefusal.badRequest(
+          TargetRefusal.RELEASE_MEMORY_EXCEEDS_MEMORY,
+          "Target "
+              + target.name
+              + " holds at most "
+              + capacity / eu.wohlben.qits.system.targets.entity.Lease.MB
+              + " MB of release memory (its memory less its node memory reserve), not "
+              + target.maxReleaseMemory);
     }
   }
 

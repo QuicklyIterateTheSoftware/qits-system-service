@@ -62,6 +62,11 @@ public final class FakeTargetRunner implements AutoCloseable {
    * pinned protocol jar's {@code Estate} does not hold yet, so the decoded frame drops it.
    */
   private final LinkedBlockingQueue<Object> warmImages = new LinkedBlockingQueue<>();
+  /**
+   * Every {@code estate} as the raw text carried it (qits-3371): its {@code workVolumes} and a
+   * RELEASE entry's slot type, which the pinned protocol jar does not spell yet.
+   */
+  private final LinkedBlockingQueue<Map<String, Object>> rawEstates = new LinkedBlockingQueue<>();
   private final CountDownLatch closed = new CountDownLatch(1);
   private final AtomicInteger closeCode = new AtomicInteger(-1);
   private final AtomicReference<String> closeReason = new AtomicReference<>("");
@@ -242,6 +247,27 @@ public final class FakeTargetRunner implements AutoCloseable {
 
   private static final Object ABSENT = new Object();
 
+  /**
+   * The next raw {@code estate} that matches, waiting for it; the ones before it are dropped
+   * (qits-3371).
+   */
+  public Map<String, Object> awaitRawEstate(Predicate<Map<String, Object>> matching)
+      throws InterruptedException {
+    long deadline = System.currentTimeMillis() + TIMEOUT.toMillis();
+    List<Object> got = new ArrayList<>();
+    while (System.currentTimeMillis() < deadline) {
+      Map<String, Object> next = rawEstates.poll(50, TimeUnit.MILLISECONDS);
+      if (next == null) {
+        continue;
+      }
+      if (matching.test(next)) {
+        return next;
+      }
+      got.add(next);
+    }
+    throw new AssertionError("never received a matching estate; got " + got);
+  }
+
   /** Whether any frame of {@code type} has arrived so far, without waiting for one. */
   public synchronized boolean received(Class<? extends RunnerMessage> type) {
     inbox.drainTo(seen);
@@ -288,6 +314,16 @@ public final class FakeTargetRunner implements AutoCloseable {
           if (SystemRunnerProtocol.Type.ESTATE.equals(frame.get(SystemRunnerProtocol.Field.TYPE))) {
             Object images = frame.get("warmImages");
             warmImages.add(images == null ? ABSENT : images);
+            rawEstates.add(JSON.readValue(partial.toString(), Map.class));
+            // The pinned protocol jar has no RELEASE (qits-3371): read such an entry as CI.
+            if (frame.get(SystemRunnerProtocol.Field.LEASES) instanceof List<?> leases) {
+              for (Object entry : leases) {
+                if (entry instanceof Map<?, ?> lease
+                    && "RELEASE".equals(lease.get(SystemRunnerProtocol.Field.SLOT_TYPE))) {
+                  ((Map<String, Object>) lease).put(SystemRunnerProtocol.Field.SLOT_TYPE, "CI");
+                }
+              }
+            }
           }
           RunnerMessage message = CODEC.decode(frame);
           Function<Docker, DockerResult> answer = answering.get();

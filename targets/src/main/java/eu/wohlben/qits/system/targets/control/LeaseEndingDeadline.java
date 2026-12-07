@@ -73,7 +73,7 @@ import org.jboss.logging.Logger;
  * grace — but not for ever: a target that went to sleep held three CI leases RUNNING for an hour and
  * a half, and their slots with them. So the third pass settles the leases of a target that has been
  * without a connection ({@link TargetPresence#absentSince}) for {@code
- * qits.system.leases.absent-deadline}: a RUNNING CI lease is FAILED, so its owner sees the step did
+ * qits.system.leases.absent-deadline}: a RUNNING CI or RELEASE lease is FAILED, so its owner sees the step did
  * not finish, and an ENDING lease of any type is ENDED, since its owner already asked for the end
  * ({@link Leases#abandon}), each with {@code detail = "target
  * <name> offline since <instant>"}, announced, recorded as a {@link TargetAuditLog#LEASE_ABANDONED}
@@ -340,7 +340,7 @@ public class LeaseEndingDeadline {
   }
 
   /**
-   * Every RUNNING CI and every ENDING lease on a target without a connection since before {@code now
+   * Every RUNNING CI or RELEASE and every ENDING lease on a target without a connection since before {@code now
    * - absent-deadline} is settled: RUNNING FAILED, ENDING ENDED (qits-2227).
    */
   private void settleAbandoned(Instant now, Swept swept) {

@@ -28,6 +28,7 @@ erDiagram
     uuid pin_target_id
     int priority "not null"
     uuid project_id
+    int release_memory
     instant requested_at "not null"
     jsonb resolvers "not null"
     boolean resolvers_stale "not null"
@@ -78,6 +79,7 @@ erDiagram
     int max_agent
     int max_ci
     int max_desk
+    int max_release_memory
     int max_workspace
     long memory_available_bytes
     long memory_max_bytes

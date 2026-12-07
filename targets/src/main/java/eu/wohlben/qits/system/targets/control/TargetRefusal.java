@@ -31,6 +31,15 @@ public class TargetRefusal extends SystemException {
   public static final String IMAGE_NOT_ALLOWED = "IMAGE_NOT_ALLOWED";
   public static final String ENV_KEY_NOT_ALLOWED = "ENV_KEY_NOT_ALLOWED";
   public static final String WORK_VOLUME_IN_USE = "WORK_VOLUME_IN_USE";
+
+  /** A hold of a work volume that is marked for purging (qits-3371, 409). */
+  public static final String WORK_VOLUME_PURGING = "WORK_VOLUME_PURGING";
+
+  /** A hold of a work volume when no available target offers release memory (qits-3371, 409). */
+  public static final String NO_RELEASE_TARGET = "NO_RELEASE_TARGET";
+
+  /** A patch whose release memory is above the target's memory (qits-3371, 400). */
+  public static final String RELEASE_MEMORY_EXCEEDS_MEMORY = "RELEASE_MEMORY_EXCEEDS_MEMORY";
   /** A refresh of a lease that is not RUNNING (qits-2091): only a running container is recreated. */
   public static final String LEASE_NOT_RUNNING = "LEASE_NOT_RUNNING";
   public static final String TARGET_NAME_TAKEN = "TARGET_NAME_TAKEN";

@@ -396,6 +396,26 @@ class ConsumerPactVerificationTest {
     return states.params(ProviderStates.AN_UNUSED_AGENT_WORK_VOLUME);
   }
 
+  @State(ProviderStates.A_QUEUED_RELEASE_LEASE)
+  Map<String, String> aQueuedReleaseLease() {
+    return states.params(ProviderStates.A_QUEUED_RELEASE_LEASE);
+  }
+
+  @State(ProviderStates.A_RUNNING_RELEASE_LEASE)
+  Map<String, String> aRunningReleaseLease() {
+    return states.params(ProviderStates.A_RUNNING_RELEASE_LEASE);
+  }
+
+  @State(ProviderStates.A_TARGET_OFFERING_RELEASE_MEMORY)
+  Map<String, String> aTargetOfferingReleaseMemory() {
+    return states.params(ProviderStates.A_TARGET_OFFERING_RELEASE_MEMORY);
+  }
+
+  @State(ProviderStates.A_HELD_RELEASE_WORK_VOLUME)
+  Map<String, String> aHeldReleaseWorkVolume() {
+    return states.params(ProviderStates.A_HELD_RELEASE_WORK_VOLUME);
+  }
+
   @State(ProviderStates.A_CONNECTED_TARGET)
   Map<String, String> aConnectedTarget() {
     return states.params(ProviderStates.A_CONNECTED_TARGET);

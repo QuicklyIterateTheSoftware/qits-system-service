@@ -159,8 +159,27 @@ desk's administrator — beside it (epic qits-1621; no refusal is recorded for t
 
 The machines a `qits-system-runner` (components/qits-system/qits-system-runner-daemon) holds a docker
 socket on, each with a number of typed slots — CI, WORKSPACE, DESK, AGENT — that qits-ci, qits-workspaces,
-qits-projects and qits-agents lease. This service decides which lease runs where (`SlotAllocator`) and pushes each
+qits-projects and qits-agents lease, and release memory that qits-release leases (RELEASE, below). This service decides which lease runs where (`SlotAllocator`) and pushes each
 runner its whole desired `estate`; the runner answers with an `inventory`.
+
+**RELEASE is counted in MB, not slots** (qits-3371, epic qits-3367). A target offers release memory
+in MB (`PATCH releaseMemory`, column `max_release_memory`; none by default; 1 MB is docker's `m`,
+1048576 bytes). A RELEASE lease names `releaseMemory`, the MB it takes, and fits while the MB its
+target's RELEASE leases take plus its own are at most the offer, whatever the number of leases: a 4000
+MB lease on an 8000 MB target leaves 4000. RELEASE takes no slot and has no reservation, maximum or
+sign-in; it goes to the available target with the most free release MB. The offer is held back from
+the target's memory capacity like the node reserve (`TargetAllocation.capacityOf`), so the other
+types never use it; a RELEASE lease with MB is charged to the offer only, never to the memory
+conjunct, so nothing is charged twice. Its container limit is set to `<MB>m`. A RELEASE lease of 0 MB
+is a checkout or dependency step: it takes nothing from the offer, runs under the fixed
+`release.checkout-memory` (1g), and that limit is charged to the memory conjunct like any lease's.
+Every RELEASE lease names a `workKey`, its release request's volume, which pins it to that volume's
+target. A release request holds its volume before any lease (`PUT /work-volumes/{workKey}`): the
+row is made on the available target with the most free release MB, the estate's `workVolumes` names
+it so the runner makes it, it outlives every lease that mounts it, and the owner's purge removes it.
+An offer above the memory less the reserve is 400 `RELEASE_MEMORY_EXCEEDS_MEMORY`. Offer release
+memory only on a target whose runner runs RELEASE leases (qits-3372): the pinned protocol jar has no
+RELEASE, so `TargetFrames` spells it into the estate by hand, and an older runner refuses that frame.
 
 A reservation holds slots for one type. It is not a limit: a type may use more than its reservation
 while shared (unreserved) slots are free, so `ci 3/1` is valid when 2 shared slots were free.
@@ -360,6 +379,7 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     GET    /system/api/leases[/{id}]                 listLeases / getLease; a service sees its own; no ENDED without state=ENDED
     PUT    /system/api/leases/{id}/spec              replaceLeaseSpec: a roll
     DELETE /system/api/leases/{id}[?reason=]         endLease: ENDING, then ENDED; operators end any
+    PUT    /system/api/work-volumes/{workKey}        holdWorkVolume: a RELEASE tenant's, no lease; 201, or 200 when held
     DELETE /system/api/work-volumes/{workKey}        purgeWorkVolume: the caller's own; 202
     GET    /system/api/work-volumes?ownerApp=&targetId=   listWorkVolumes: operators, every owner's
     DELETE /system/api/work-volumes/{ownerApp}/{workKey}  purgeWorkVolumeAsOperator: any owner's; audited
@@ -375,7 +395,7 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
 
 - **The owner of a lease is the caller**: its bearer's client id without `<environment>-`, checked
   against `qits.system.targets.tenants.<app>=<TYPE>` (qits-ci CI, qits-workspaces and
-  qits-workspaces-goservice WORKSPACE, qits-projects DESK, qits-agents AGENT). Anyone else is 403; another type is 403 `SLOT_TYPE_NOT_YOURS`.
+  qits-workspaces-goservice WORKSPACE, qits-projects DESK, qits-agents AGENT, qits-release RELEASE). Anyone else is 403; another type is 403 `SLOT_TYPE_NOT_YOURS`.
 - **A slot runs only its type's images** (`qits.system.targets.slot-images.<type>`, 400
   `IMAGE_NOT_ALLOWED`), never as root, and never with a policy-owned env key (`HOME`,
   `CLAUDE_CONFIG_DIR`, `BUILDKIT_HOST`; 400 `ENV_KEY_NOT_ALLOWED`).
@@ -445,8 +465,8 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   `LEASE_REQUEUED` by `qits-system`. RUNNING, EXITED, FAILED and ENDING leases are left alone.
 - **A target gone past `qits.system.leases.absent-deadline` (PT30M) has its leases settled**
   (qits-2227, same sweep): no open connection for that long — counted from its last connection's
-  close, or from this process's start for a target it has not seen since — and every RUNNING CI
-  lease on it is FAILED and every ENDING lease of any type ENDED, `ended_at` the sweep's
+  close, or from this process's start for a target it has not seen since — and every RUNNING CI or
+  RELEASE (qits-3371) lease on it is FAILED and every ENDING lease of any type ENDED, `ended_at` the sweep's
   instant, `detail = "target <name> offline since <instant>"`, announced, and audited as
   `LEASE_ABANDONED` by `qits-system`. The deadline is long because the runner's socket crosses the
   edge, which an outage can cut while the node runs on (2026-11-12: 85 minutes). RUNNING WORKSPACE,
@@ -575,7 +595,8 @@ under it — so the landing app's apex can dial the socket while a foreign page 
 
 The targets module's keys are `qits.system.targets.*`, defaulted in
 `targets/src/main/resources/META-INF/microprofile-config.properties`: `tenants.<app>`,
-`slot-images.{ci,workspace,desk,agent}`, `probe-image` (optional: the probe runs the newest WORKSPACE,
+`slot-images.{ci,workspace,desk,agent,release}` (release: any `qits/build-images` repository),
+`release.checkout-memory=1g` (qits-3371: the limit of a 0 MB RELEASE lease), `probe-image` (optional: the probe runs the newest WORKSPACE,
 else DESK, else AGENT, lease's image first), `node-mirror-image` (optional, qits-3003: an override of
 the node mirror's full image; unset is the pinned `MirrorNodeImage.VERSION`, qits-3010), `registry-mirrors.{registry-hosts,mirror-hosts,
 upstreams}`, `runner-version-override`, `reconnect-grace=PT2M`, `silence-limit=PT1M` and

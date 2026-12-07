@@ -61,6 +61,21 @@ public class Lease extends PanacheEntityBase implements CausedRow {
   @Column(name = "target_id")
   public UUID targetId;
 
+  /**
+   * The release memory a RELEASE lease takes, in MB (qits-3371); null on every other type. 0 is a
+   * checkout or dependency step: it takes none and runs under a small fixed limit.
+   */
+  @Column(name = "release_memory")
+  public Integer releaseMemory;
+
+  /** One unit of release memory: 1 MB, docker's {@code m}. */
+  public static final long MB = 1024L * 1024L;
+
+  /** The MB this lease takes from its target's release memory; 0 for any other type. */
+  public int releaseUnits() {
+    return releaseMemory == null ? 0 : Math.max(0, releaseMemory);
+  }
+
   @Column(nullable = false)
   public int priority;
 

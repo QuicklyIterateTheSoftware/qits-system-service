@@ -66,6 +66,8 @@ public class TargetFrames {
   public String encodeEstate(TargetAllocation.EstateView view) {
     Map<String, Object> map = new LinkedHashMap<>(CODEC.encode(estate(view)));
     map.put(WARM_IMAGES, new ArrayList<>(view.warmImages()));
+    map.put(WORK_VOLUMES, new ArrayList<>(view.workVolumes()));
+    spellRelease(map, view);
     try {
       return objectMapper.writeValueAsString(map);
     } catch (Exception e) {
@@ -75,6 +77,42 @@ public class TargetFrames {
 
   /** The {@code estate} field the pinned protocol jar does not spell yet; see {@link #encodeEstate}. */
   public static final String WARM_IMAGES = "warmImages";
+
+  /**
+   * The {@code estate} field naming the work keys of the volumes the target holds (qits-3371): the
+   * runner makes each one that is missing, so a volume held with no lease exists before its first
+   * lease. The pinned protocol jar does not spell it; a runner on it ignores the key.
+   */
+  public static final String WORK_VOLUMES = "workVolumes";
+
+  /** The slot type the pinned protocol jar does not spell yet (qits-3371). */
+  public static final String RELEASE = "RELEASE";
+
+  /**
+   * Spells {@value #RELEASE} on the RELEASE entries of an encoded estate (qits-3371). The pinned
+   * protocol jar's {@link SlotType} has no such constant, so {@link #estate} writes them as CI and
+   * this puts the right name back. Only a target that offers release memory is granted a RELEASE
+   * lease, and an operator offers it only on a runner that runs them (qits-3372): an older runner
+   * refuses the whole frame on a type it does not know.
+   */
+  @SuppressWarnings("unchecked")
+  static void spellRelease(Map<String, Object> map, TargetAllocation.EstateView view) {
+    java.util.Set<String> release = new java.util.HashSet<>();
+    for (TargetAllocation.EstateEntry entry : view.leases()) {
+      if (entry.slotType() == eu.wohlben.qits.system.targets.entity.SlotType.RELEASE) {
+        release.add(entry.leaseId().toString());
+      }
+    }
+    if (release.isEmpty() || !(map.get(SystemRunnerProtocol.Field.LEASES) instanceof List<?> leases)) {
+      return;
+    }
+    for (Object item : leases) {
+      if (item instanceof Map<?, ?> entry
+          && release.contains(String.valueOf(entry.get(SystemRunnerProtocol.Field.LEASE_ID)))) {
+        ((Map<String, Object>) entry).put(SystemRunnerProtocol.Field.SLOT_TYPE, RELEASE);
+      }
+    }
+  }
 
   @SuppressWarnings("unchecked")
   public RunnerMessage decode(String json) {
@@ -97,7 +135,9 @@ public class TargetFrames {
       leases.add(
           new LeaseEntry(
               entry.leaseId().toString(),
-              SlotType.valueOf(entry.slotType().name()),
+              entry.slotType() == eu.wohlben.qits.system.targets.entity.SlotType.RELEASE
+                  ? SlotType.CI
+                  : SlotType.valueOf(entry.slotType().name()),
               DesiredState.valueOf(entry.desired()),
               entry.spec() == null ? null : spec(LeaseSpecs.parse(entry.spec())),
               entry.specHash(),
