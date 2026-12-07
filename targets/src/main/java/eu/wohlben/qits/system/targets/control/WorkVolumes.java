@@ -31,6 +31,13 @@ import org.jboss.logging.Logger;
  * #purgeByOperator}), each call a {@code target_audit} row. There is no re-pin: a purge is the
  * un-pin. A volume on an offline target stays marked until its runner reports again; deleting the
  * target drops its rows.
+ *
+ * <p><b>A volume can be held with no lease</b> (qits-3371). A RELEASE tenant commissions the volume
+ * of a release request when the request opens ({@link #commission}): the row is made at once on the
+ * available target with the most free release memory, and every lease of that work is pinned there.
+ * The runner makes the volume from the estate's {@code workVolumes}. The volume outlives the leases
+ * that mount it, as every work volume does, and the owner removes it with its purge when the request
+ * ends.
  */
 @ApplicationScoped
 public class WorkVolumes {
@@ -54,6 +61,83 @@ public class WorkVolumes {
   @Inject TargetAuditLog audit;
 
   @Inject TargetAllocation allocation;
+
+  /** A commission as it was made: the volume, and whether this call made it. */
+  public record Commissioned(WorkVolume volume, boolean created) {}
+
+  /**
+   * Holds {@code ownerApp}'s volume for {@code workKey} with no lease (qits-3371): an existing row as
+   * it is, else a new one on {@link TargetAllocation#volumeTargetInTransaction}'s target. The
+   * target's estate then names it, so its runner makes it.
+   *
+   * @throws TargetRefusal 400 for a malformed work key; 409 {@link TargetRefusal#WORK_VOLUME_PURGING}
+   *     while the volume is marked for purging; 409 {@link TargetRefusal#NO_RELEASE_TARGET} when no
+   *     available target offers release memory
+   */
+  public Commissioned commission(String ownerApp, String workKey) {
+    if (workKey == null || !Leases.WORK_KEY.matcher(workKey).matches()) {
+      throw TargetRefusal.badRequest(
+          "A work key is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'");
+    }
+    Commissioned commissioned;
+    try {
+      commissioned = QuarkusTransaction.requiringNew().call(() -> held(ownerApp, workKey));
+    } catch (jakarta.persistence.PersistenceException raced) {
+      commissioned = QuarkusTransaction.requiringNew().call(() -> held(ownerApp, workKey));
+    }
+    WorkVolume volume = commissioned.volume();
+    if (commissioned.created()) {
+      LOG.infof(
+          "%s holds work volume %s (%s) on target %s",
+          ownerApp, workKey, volume.volumeName, volume.targetId);
+      presence.estateChanged(volume.targetId);
+    }
+    return commissioned;
+  }
+
+  private Commissioned held(String ownerApp, String workKey) {
+    WorkVolume existing = WorkVolume.findById(new WorkVolume.Key(ownerApp, workKey));
+    if (existing != null) {
+      if (existing.purgeRequestedAt != null) {
+        throw TargetRefusal.conflict(
+            TargetRefusal.WORK_VOLUME_PURGING,
+            "Work volume " + workKey + " is being purged; hold it again once it is gone");
+      }
+      return new Commissioned(existing, false);
+    }
+    UUID target = allocation.volumeTargetInTransaction();
+    if (target == null) {
+      throw TargetRefusal.conflict(
+          TargetRefusal.NO_RELEASE_TARGET, "No available target offers release memory");
+    }
+    WorkVolume volume = new WorkVolume();
+    volume.ownerApp = ownerApp;
+    volume.workKey = workKey;
+    volume.targetId = target;
+    volume.volumeName = TargetAllocation.volumeName(workKey, target);
+    volume.createdAt = Instant.now();
+    volume.persistAndFlush();
+    return new Commissioned(volume, true);
+  }
+
+  /**
+   * The work keys of every volume {@code targetId} holds that is not marked for purging, by work key
+   * (qits-3371): what its estate's {@code workVolumes} carries. An adopted volume is left out.
+   */
+  public List<String> heldOf(UUID targetId) {
+    return QuarkusTransaction.requiringNew()
+        .call(
+            () ->
+                WorkVolume.<WorkVolume>find(
+                        "targetId = ?1 and purgeRequestedAt is null order by workKey", targetId)
+                    .list()
+                    .stream()
+                    // An adopted volume keeps its own name; the runner makes only derived ones.
+                    .filter(v -> v.volumeName.equals(TargetAllocation.volumeName(v.workKey, targetId)))
+                    .map(v -> v.workKey)
+                    .distinct()
+                    .toList());
+  }
 
   /** A mark as it was made: the volume, and whether it was already marked before this call. */
   record Marked(WorkVolume volume, boolean already) {}

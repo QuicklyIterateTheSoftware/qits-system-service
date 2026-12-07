@@ -76,7 +76,8 @@ public class Leases {
    * What an owner asks for. {@code spec} is checked by {@link LeaseSpecs#require}; {@code
    * avoidTargetId} is a soft preference the allocator honours for an unpinned lease (qits-2382);
    * {@code builds} says the lease sends image builds to the target's builder (qits-2568), and is
-   * kept only on a CI lease.
+   * kept only on a CI lease; {@code releaseMemory} is the MB of release memory a RELEASE lease takes
+   * (qits-3371), 0 for a checkout or dependency step, and null on every other type.
    */
   public record NewLease(
       SlotType slotType,
@@ -88,7 +89,25 @@ public class Leases {
       UUID pinTargetId,
       Map<String, String> adopt,
       UUID avoidTargetId,
-      boolean builds) {
+      boolean builds,
+      Integer releaseMemory) {
+
+    /** A lease that takes no release memory. */
+    public NewLease(
+        SlotType slotType,
+        String ownerRef,
+        UUID projectId,
+        String workKey,
+        int priority,
+        JsonNode spec,
+        UUID pinTargetId,
+        Map<String, String> adopt,
+        UUID avoidTargetId,
+        boolean builds) {
+      this(
+          slotType, ownerRef, projectId, workKey, priority, spec, pinTargetId, adopt, avoidTargetId,
+          builds, null);
+    }
 
     /** A lease that builds no image. */
     public NewLease(
@@ -139,8 +158,12 @@ public class Leases {
     if (request.slotType() == SlotType.CI && request.workKey() != null) {
       throw TargetRefusal.badRequest("A CI lease keeps no work volume, so it takes no workKey");
     }
+    requireReleaseMemory(request);
     Map<String, String> adopt = requireAdopt(request.adopt(), request.workKey());
-    ObjectNode spec = LeaseSpecs.require(request.spec(), request.slotType(), config.slotImages());
+    ObjectNode spec =
+        releaseLimit(
+            LeaseSpecs.require(request.spec(), request.slotType(), config.slotImages()),
+            request.releaseMemory());
     Lease created;
     try {
       created =
@@ -166,6 +189,7 @@ public class Leases {
                     lease.avoidTargetId = request.avoidTargetId();
                     // qits-2568: only CI sends image builds; on any other type the flag is dropped.
                     lease.builds = request.builds() && request.slotType() == SlotType.CI;
+                    lease.releaseMemory = request.releaseMemory();
                     lease.priority = request.priority();
                     lease.state = LeaseState.QUEUED;
                     lease.spec = LeaseSpecs.text(spec);
@@ -232,10 +256,55 @@ public class Leases {
     return lease;
   }
 
+  /**
+   * 400 unless {@code request} names release memory exactly when it is a RELEASE lease (qits-3371):
+   * a RELEASE lease names its MB (0 or more) and its work key, the volume of its request; any other
+   * names none.
+   */
+  static void requireReleaseMemory(NewLease request) {
+    if (request.slotType() != SlotType.RELEASE) {
+      if (request.releaseMemory() != null) {
+        throw TargetRefusal.badRequest("Only a RELEASE lease takes releaseMemory");
+      }
+      return;
+    }
+    if (request.releaseMemory() == null || request.releaseMemory() < 0) {
+      throw TargetRefusal.badRequest(
+          "A RELEASE lease needs releaseMemory: the MB it takes, or 0 for a checkout or"
+              + " dependency step");
+    }
+    if (request.workKey() == null) {
+      throw TargetRefusal.badRequest(
+          "A RELEASE lease needs a workKey: the work volume of its release request");
+    }
+  }
+
+  /**
+   * Sets {@code spec.limits.memory} of a RELEASE lease (qits-3371): {@code <MB>m} for one that takes
+   * release memory, so the container's limit is what it takes; {@code
+   * qits.system.targets.release.checkout-memory} for one of 0 MB. Whatever the owner sent there is
+   * replaced. Any other type's spec ({@code releaseMemory} null) as it is. Answers the canonical spec.
+   */
+  ObjectNode releaseLimit(ObjectNode spec, Integer releaseMemory) {
+    if (releaseMemory == null) {
+      return spec;
+    }
+    String memory = releaseMemory > 0 ? releaseMemory + "m" : config.release().checkoutMemory();
+    ObjectNode limited = spec.deepCopy();
+    JsonNode limits = limited.get("limits");
+    ObjectNode bounds =
+        limits instanceof ObjectNode object ? object : limited.putObject("limits");
+    bounds.put("memory", memory);
+    return (ObjectNode) LeaseSpecs.canonical(limited);
+  }
+
   /** A roll: the new spec, a new hash, and the runner recreates the container. */
   public Lease replaceSpec(UUID id, String ownerApp, JsonNode given) {
     Lease current = owned(id, ownerApp);
-    ObjectNode spec = LeaseSpecs.require(given, current.slotType, config.slotImages());
+    ObjectNode spec =
+        releaseLimit(
+            LeaseSpecs.require(given, current.slotType, config.slotImages()),
+            current.releaseMemory);
     Lease rolled =
         QuarkusTransaction.requiringNew()
             .call(
@@ -725,7 +794,8 @@ public class Leases {
   public record OnTarget(UUID id, UUID targetId, LeaseState state) {}
 
   /**
-   * The leases {@link #abandon} may settle, in id order: every RUNNING CI lease and every ENDING one,
+   * The leases {@link #abandon} may settle, in id order: every RUNNING CI or RELEASE lease (qits-3371)
+   * and every ENDING one,
    * whatever its type. A RUNNING WORKSPACE, DESK or AGENT lease is left out: its container holds an
    * agent session that outlives an edge outage, and settling it would have the returning runner remove it.
    * A GRANTED lease is left out too: a CI one has no work key, so {@link #requeue} has it back in the
@@ -736,11 +806,11 @@ public class Leases {
         .call(
             () ->
                 Lease.<Lease>find(
-                        "targetId is not null and (state = ?1 or (state = ?2 and slotType = ?3))"
+                        "targetId is not null and (state = ?1 or (state = ?2 and slotType in ?3))"
                             + " order by id",
                         LeaseState.ENDING,
                         LeaseState.RUNNING,
-                        SlotType.CI)
+                        List.of(SlotType.CI, SlotType.RELEASE))
                     .stream()
                     .map(lease -> new OnTarget(lease.id, lease.targetId, lease.state))
                     .toList());
@@ -773,7 +843,8 @@ public class Leases {
                   before[0] = lease.state;
                   switch (lease.state) {
                     case RUNNING -> {
-                      if (lease.slotType != SlotType.CI) {
+                      // qits-3371: a release step is a run like a CI step; its volume stays.
+                      if (lease.slotType != SlotType.CI && lease.slotType != SlotType.RELEASE) {
                         return null;
                       }
                       lease.state = LeaseState.FAILED;

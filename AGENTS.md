@@ -120,6 +120,19 @@ workspace (0 + 6 + 8 + 6 = 20 > 14), whichever is queued first; at 32 GiB it hon
 concurrent 6g leases, not four, once it takes CI. Change it in
 `TargetAllocatorTest` first: the dossier's worked example is the first table there.
 
+**RELEASE is a pool of MB, not slots** (qits-3371). `SlotAllocator.ReleasePool`: a target offers
+`P` MB (`max_release_memory`), its RELEASE leases take `U`, and a RELEASE lease of `u` MB fits when
+`P > 0 and U + u ≤ P`, whatever their number. RELEASE is left out of `n_total`, the slot rule, the
+reservations and `slotsByMemory`; `fits` never grants it. `P × 1 MB` comes off `C` in
+`TargetAllocation.capacityOf`, like the reserve, and `committedInTransaction` leaves out every lease
+with `release_memory > 0`: the pool is charged once, by the pool. A 0 MB RELEASE lease (checkout,
+dependencies) takes nothing from the pool and is charged its fixed limit (`release.checkout-memory`)
+in `M`. `Leases.releaseLimit` writes the container limit (`<u>m`, or the checkout limit) over the
+owner's. A volume is held with no lease by `WorkVolumes.commission` (`PUT /work-volumes/{workKey}`,
+RELEASE tenants only), on `SlotAllocator.volumeTarget`; the estate's `workVolumes` names every
+volume a target holds so the runner makes it. The capacity read answers MB for RELEASE.
+`ReleaseAllocatorTest` is the table; `ReleaseLeasesTest` the APIs and the volume's life.
+
 **What the targets could still grant is the same rule, asked, not a second copy** (qits-2573).
 `GET /system/api/targets/capacity?slotType=<type>` (the read roles of `GET /targets` and `qits:desk`) answers
 `{slotType, held, queued, grantable, targets[{id, name, held, grantable, detail}]}`:

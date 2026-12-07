@@ -261,6 +261,12 @@
           "site" : "TargetController.checkRegistration(String, RegistrationCheckRequest)"
         },
         {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$ReleaseMemory",
+          "kind" : "via",
+          "via" : "eu.wohlben.qits.system.targets.api.TargetViews$TargetDto",
+          "site" : "TargetDto.releaseMemory()"
+        },
+        {
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$SignInView",
           "kind" : "assembler",
           "via" : null,
@@ -637,6 +643,18 @@
           "kind" : "assembler",
           "via" : null,
           "site" : "TargetAllocation.capacity(SlotType)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.control.WorkVolumes$Commissioned",
+          "kind" : "factory",
+          "via" : null,
+          "site" : "Commissioned.<init>(WorkVolume, boolean)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.entity.WorkVolume",
+          "kind" : "direct",
+          "via" : null,
+          "site" : "WorkVolumeController.hold(String)"
         }
       ],
       "operations" : [
@@ -646,6 +664,14 @@
           "path" : "/targets/capacity",
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$CapacityDto",
           "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "holdWorkVolume",
+          "method" : "PUT",
+          "path" : "/work-volumes/{workKey}",
+          "dto" : "eu.wohlben.qits.system.targets.entity.WorkVolume",
+          "kind" : "direct",
           "cardinality" : "single"
         },
         {

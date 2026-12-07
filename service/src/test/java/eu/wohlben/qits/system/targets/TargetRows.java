@@ -87,6 +87,8 @@ public final class TargetRows {
               lease.specHash = "hash";
               lease.requestedAt = T0;
               lease.grantedAt = targetId == null ? null : T0;
+              // qits-3371: a RELEASE lease always names its MB; 0 takes none.
+              lease.releaseMemory = type == SlotType.RELEASE ? 0 : null;
               lease.persist();
               return lease;
             });

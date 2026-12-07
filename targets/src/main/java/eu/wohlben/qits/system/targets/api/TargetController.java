@@ -65,6 +65,7 @@ import org.jboss.logging.Logger;
       TargetViews.SlotCounts.class,
       TargetViews.Login.class,
       TargetViews.Memory.class,
+      TargetViews.ReleaseMemory.class,
       TargetViews.Slots.class,
       TargetViews.TargetRegistrationDto.class,
       TargetViews.RegisteredTarget.class,
@@ -206,7 +207,15 @@ public class TargetController {
                       + " (reads only; pushes still go to the registry). One client serves every"
                       + " option: the first option on commissions it, the last one off gives it"
                       + " back; the runner is acked again either way. Absent or null leaves it")
-          Boolean imageMirror) {}
+          Boolean imageMirror,
+      @Schema(
+              implementation = Integer.class,
+              description =
+                  "The release memory the target offers to RELEASE leases, in MB (qits-3371): a"
+                      + " whole number, at most the target's memory less its node memory reserve."
+                      + " Held back from the memory of every other lease. Absent leaves it, an"
+                      + " explicit null or 0 offers none")
+          JsonNode releaseMemory) {}
 
   @Schema(name = "ResetTargetNodeMirrorRequest")
   public record ResetNodeMirrorRequest(
@@ -350,14 +359,18 @@ public class TargetController {
   @RolesAllowed({SYSTEM, ADMIN, ADMIN_AGENT, DESK_ADMIN, DESK, AGENT})
   @Operation(
       operationId = "getTargetCapacity",
-      summary = "How many more leases of a slot type the targets can grant now")
+      summary = "How many more leases of a slot type the targets can grant now",
+      description =
+          "For RELEASE (qits-3371) the figures are MB of release memory, not leases: held is the MB"
+              + " its leases take, grantable the MB still free once the queue is placed; queued"
+              + " still counts leases")
   @APIResponse(responseCode = "200", description = "The held, queued and grantable counts, per target")
   @APIResponse(responseCode = "400", description = "No slotType, or an unknown one")
   public TargetViews.CapacityDto capacity(@QueryParam("slotType") String slotType) {
     SlotType type = SlotType.parse(slotType);
     if (type == null) {
       throw TargetRefusal.badRequest(
-          "slotType is one of ci, workspace, desk or agent, not " + slotType);
+          "slotType is one of ci, workspace, desk, agent or release, not " + slotType);
     }
     TargetAllocation.Capacity capacity = allocation.capacity(type);
     return new TargetViews.CapacityDto(
@@ -404,15 +417,16 @@ public class TargetController {
       operationId = "patchTarget",
       summary =
           "Change a target's description, reservations, maximums, node memory reserve, slots"
-              + " setting or node mirror")
+              + " setting, node mirror or release memory")
   @APIResponse(responseCode = "200", description = "The target as it now is")
   @APIResponse(
       responseCode = "400",
       description =
-          "A malformed description, reservation, maximum, node memory reserve or slots setting;"
-              + " SLOTS_EXCEED_MEMORY: the target's"
+          "A malformed description, reservation, maximum, node memory reserve, slots setting or"
+              + " release memory; SLOTS_EXCEED_MEMORY: the target's"
               + " reported memory can never hold the maximum or the reservations, and the message"
-              + " names the limit")
+              + " names the limit; RELEASE_MEMORY_EXCEEDS_MEMORY: the release memory is above the"
+              + " target's memory less its node memory reserve")
   @APIResponse(responseCode = "404", description = "No such target")
   @APIResponse(
       responseCode = "409",
@@ -432,12 +446,13 @@ public class TargetController {
     requireMachineAudience();
     PatchTargetRequest change =
         request == null
-            ? new PatchTargetRequest(null, null, null, null, null, null, null, null)
+            ? new PatchTargetRequest(null, null, null, null, null, null, null, null, null)
             : request;
     UUID targetId = targetId(id);
     Targets.Maximums maximums = maximums(change.maximums());
     Targets.NodeMemoryReserve reserve = nodeMemoryReserve(change.nodeMemoryReserve());
     Targets.SlotsSetting setting = slotsSetting(change.slots());
+    Targets.ReleaseMemory release = releaseMemory(change.releaseMemory());
     Targets.MirrorOptions mirrors =
         mirrorOptions(
             targetId, change.gitMirror(), change.artifactsMirror(), change.imageMirror());
@@ -451,7 +466,8 @@ public class TargetController {
               maximums,
               reserve,
               setting,
-              mirrors);
+              mirrors,
+              release);
     } catch (RuntimeException refused) {
       if (mirrors != null && mirrors.clientId() != null) {
         idp.decommissionNodeMirrorClient(mirrors.clientId());
@@ -489,9 +505,14 @@ public class TargetController {
     if (change.reservations() != null) {
       registry.estateChanged(targetId);
     }
-    if (change.reservations() != null || maximums != null || reserve != null || setting != null) {
-      // A lowered reservation, a raised or cleared maximum, a lowered reserve or a raised total
-      // may admit a queued lease now. A moved total also re-acks the runner (Targets.patch).
+    if (change.reservations() != null
+        || maximums != null
+        || reserve != null
+        || setting != null
+        || release != null) {
+      // A lowered reservation, a raised or cleared maximum, a lowered reserve, a raised total or a
+      // raised release memory may admit a queued lease now. A moved total also re-acks the runner
+      // (Targets.patch).
       allocation.requestPass();
     }
     return views.view(patched);
@@ -962,6 +983,26 @@ public class TargetController {
               + given);
     }
     return new Targets.NodeMemoryReserve(bytes.getAsLong());
+  }
+
+  /**
+   * A patch's {@code releaseMemory} (qits-3371): absent changes nothing, an explicit null or 0 offers
+   * none, a whole number of MB sets it. Anything else is a 400.
+   */
+  static Targets.ReleaseMemory releaseMemory(JsonNode given) {
+    if (given == null || given.isMissingNode()) {
+      return null;
+    }
+    if (given.isNull()) {
+      return Targets.ReleaseMemory.NONE;
+    }
+    if (!given.isInt() || given.intValue() < 0) {
+      throw TargetRefusal.badRequest(
+          "A release memory is a whole number of MB, or null for none; not " + given);
+    }
+    return given.intValue() == 0
+        ? Targets.ReleaseMemory.NONE
+        : new Targets.ReleaseMemory(given.intValue());
   }
 
   /**

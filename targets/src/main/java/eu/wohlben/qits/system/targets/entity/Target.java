@@ -82,6 +82,18 @@ public class Target extends PanacheEntityBase implements CausedRow {
   @Column(name = "max_agent")
   public Integer maxAgent;
 
+  /**
+   * The release memory this target offers, in MB (qits-3371); null offers none. RELEASE leases take
+   * it by the MB, and placement holds it back from the memory of every other lease.
+   */
+  @Column(name = "max_release_memory")
+  public Integer maxReleaseMemory;
+
+  /** {@link #maxReleaseMemory} in bytes; 0 when none is offered. */
+  public long releaseMemoryBytes() {
+    return maxReleaseMemory == null ? 0L : Math.max(0, maxReleaseMemory) * Lease.MB;
+  }
+
   /** The {@code hello} capabilities extension as the runner sent it. */
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(columnDefinition = "jsonb")

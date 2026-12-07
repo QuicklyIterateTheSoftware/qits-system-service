@@ -238,6 +238,8 @@ public class TargetAllocation {
     long reserve = nodeMemoryReserve();
     // qits-2568: each target's occupying leases that build, counted against its builder's width.
     Map<UUID, Integer> building = buildingInTransaction();
+    // qits-3371: the release memory each target's RELEASE leases take, in MB.
+    Map<UUID, Integer> release = releaseUsedInTransaction();
     List<TargetSlots> slots = new ArrayList<>();
     for (Target target : rows) {
       slots.add(
@@ -258,7 +260,10 @@ public class TargetAllocation {
                       Memory.builderOf(target.builderMemoryBytes)))
               .withBuilder(
                   new SlotAllocator.Builder(
-                      target.builderConcurrentBuilds, building.getOrDefault(target.id, 0))));
+                      target.builderConcurrentBuilds, building.getOrDefault(target.id, 0)))
+              .withRelease(
+                  SlotAllocator.ReleasePool.of(
+                      target.maxReleaseMemory, release.getOrDefault(target.id, 0))));
     }
     return slots;
   }
@@ -273,7 +278,8 @@ public class TargetAllocation {
         pinned,
         DockerSizes.charge(lease.spec),
         lease.avoidTargetId,
-        lease.builds);
+        lease.builds,
+        lease.releaseUnits());
   }
 
   /**
@@ -382,11 +388,24 @@ public class TargetAllocation {
 
   /**
    * {@code target}'s lease capacity: the smaller of its reported {@code memory_max_bytes} and
-   * {@code memory_total_bytes} less its reserve ({@link #nodeMemoryReserve(Target, long)}); null
-   * when it reported neither. The one place placement and the patch door's memory check size a
-   * target.
+   * {@code memory_total_bytes} less its reserve ({@link #nodeMemoryReserve(Target, long)}) and less
+   * the release memory it offers (qits-3371, {@link Target#releaseMemoryBytes}); null when it
+   * reported neither. The one place placement and the patch door's memory check size a target. The
+   * release memory is held back like the reserve: RELEASE leases that take MB are charged to it
+   * alone, so the other leases never use it and it is never charged twice.
    */
   static Long capacityOf(Target target, long globalReserveBytes) {
+    return Memory.capacity(
+        nodeMemoryReserve(target, globalReserveBytes) + target.releaseMemoryBytes(),
+        target.memoryMaxBytes,
+        target.memoryTotalBytes);
+  }
+
+  /**
+   * {@code target}'s capacity before its release memory is held back (qits-3371): what the release
+   * memory an operator sets may not exceed. Null when it reported no memory.
+   */
+  static Long capacityBeforeReleaseOf(Target target, long globalReserveBytes) {
     return Memory.capacity(
         nodeMemoryReserve(target, globalReserveBytes),
         target.memoryMaxBytes,
@@ -405,14 +424,19 @@ public class TargetAllocation {
     return parsed.getAsLong();
   }
 
-  /** The charges of each target's GRANTED, RUNNING and ENDING leases, every type, summed. */
+  /**
+   * The charges of each target's GRANTED, RUNNING and ENDING leases, every type, summed. A RELEASE
+   * lease that takes release memory is left out (qits-3371): it is charged to the pool, which the
+   * capacity already holds back.
+   */
   static Map<UUID, Long> committedInTransaction() {
     Map<UUID, Long> committed = new HashMap<>();
     List<Object[]> rows =
         Lease.getEntityManager()
             .createQuery(
                 "select l.targetId, l.spec from Lease l where l.targetId is not null"
-                    + " and l.state in :occupying",
+                    + " and l.state in :occupying"
+                    + " and (l.releaseMemory is null or l.releaseMemory = 0)",
                 Object[].class)
             .setParameter("occupying", LeaseState.OCCUPYING)
             .getResultList();
@@ -420,6 +444,41 @@ public class TargetAllocation {
       committed.merge((UUID) row[0], DockerSizes.charge((String) row[1]), Long::sum);
     }
     return committed;
+  }
+
+  /**
+   * The release memory each target's GRANTED, RUNNING and ENDING RELEASE leases take, in MB
+   * (qits-3371): what {@link SlotAllocator.ReleasePool#used()} counts.
+   */
+  static Map<UUID, Integer> releaseUsedInTransaction() {
+    Map<UUID, Integer> used = new HashMap<>();
+    List<Object[]> rows =
+        Lease.getEntityManager()
+            .createQuery(
+                "select l.targetId, sum(l.releaseMemory) from Lease l where l.targetId is not null"
+                    + " and l.releaseMemory > 0 and l.state in :occupying group by l.targetId",
+                Object[].class)
+            .setParameter("occupying", LeaseState.OCCUPYING)
+            .getResultList();
+    for (Object[] row : rows) {
+      used.put((UUID) row[0], ((Number) row[1]).intValue());
+    }
+    return used;
+  }
+
+  /** {@link #releaseUsedInTransaction()} for one target, in its own transaction. */
+  public int releaseUsed(UUID targetId) {
+    return QuarkusTransaction.requiringNew()
+        .call(() -> releaseUsedInTransaction().getOrDefault(targetId, 0));
+  }
+
+  /**
+   * The target a held work volume is commissioned on (qits-3371), inside the caller's transaction:
+   * {@link SlotAllocator#volumeTarget} over the rows a pass reads; null when no available target
+   * offers release memory.
+   */
+  UUID volumeTargetInTransaction() {
+    return SlotAllocator.volumeTarget(slotsInTransaction(Target.<Target>listAll()));
   }
 
   /**
@@ -540,7 +599,12 @@ public class TargetAllocation {
     if (adopt != null && adopt.hasNonNull("volume")) {
       return adopt.get("volume").asText();
     }
-    return "qits-system-runner-work-" + lease.workKey + "-" + targetId.toString().substring(0, 8);
+    return volumeName(lease.workKey, targetId);
+  }
+
+  /** {@code qits-system-runner-work-<workKey>-<id8>}: the name the runner gives a work volume. */
+  static String volumeName(String workKey, UUID targetId) {
+    return "qits-system-runner-work-" + workKey + "-" + targetId.toString().substring(0, 8);
   }
 
   private static boolean setDetail(Lease lease, String detail) {
@@ -571,12 +635,24 @@ public class TargetAllocation {
   /**
    * A target's whole desired state. {@code warmImages} are the full references its runner keeps
    * pulled (qits-1692): the warm image of every slot type the target can ever run ({@link
-   * WarmImages#forTarget}).
+   * WarmImages#forTarget}). {@code workVolumes} are the work keys of every work volume the target
+   * holds that is not being purged (qits-3371): a volume commissioned before any lease mounts it is
+   * made by the runner from this list.
    */
-  public record EstateView(List<EstateEntry> leases, List<String> purges, List<String> warmImages) {
+  public record EstateView(
+      List<EstateEntry> leases,
+      List<String> purges,
+      List<String> warmImages,
+      List<String> workVolumes) {
 
     public EstateView {
       warmImages = warmImages == null ? List.of() : List.copyOf(warmImages);
+      workVolumes = workVolumes == null ? List.of() : List.copyOf(workVolumes);
+    }
+
+    /** An estate that names no work volume to hold. */
+    public EstateView(List<EstateEntry> leases, List<String> purges, List<String> warmImages) {
+      this(leases, purges, warmImages, null);
     }
   }
 
@@ -626,7 +702,11 @@ public class TargetAllocation {
                               WarmImages.currentInTransaction());
                   return new EstateRead(out, warm);
                 });
-    return new EstateView(read.leases(), workVolumes.purgesOf(targetId), read.warmImages());
+    return new EstateView(
+        read.leases(),
+        workVolumes.purgesOf(targetId),
+        read.warmImages(),
+        workVolumes.heldOf(targetId));
   }
 
   /** The estate's {@code desired} for a lease on a target; see {@link #estateOf}. */

@@ -98,6 +98,28 @@ import java.util.UUID;
  * them. A capped lease waits with {@code target workstation runs 2 image-building CI lease(s) for a
  * builder of 1 build(s) at a time} when pinned, else {@value #NO_BUILDER_ROOM}.
  *
+ * <p><b>RELEASE is counted in MB, not slots</b> (qits-3371). A target offers release memory {@code
+ * P} in MB ({@code max_release_memory}, null is 0), and a RELEASE lease asks for {@code u} MB. With
+ * {@code U} the MB its GRANTED, RUNNING and ENDING RELEASE leases take, a RELEASE lease fits when
+ *
+ * <pre>
+ *   P &gt; 0  and  U + u ≤ P
+ * </pre>
+ *
+ * whatever the number of leases: a 4000 MB lease on an 8000 MB target leaves 4000. RELEASE leases
+ * take no slot: they are left out of {@code n_total} and of the slot rule, and the slot rule never
+ * grants one. There is no reservation, maximum or sign-in for them.
+ *
+ * <p><b>The pool is held back from the memory, so nothing is charged twice</b>. {@code P × 1 MB} is
+ * taken off the target's capacity {@code C} before any other lease is placed ({@code
+ * TargetAllocation.capacityOf}), as the node reserve is: the other types never use it, so a free MB
+ * of the pool is always there for a RELEASE lease. A RELEASE lease with {@code u > 0} is charged to
+ * the pool only, never to {@code M}. A RELEASE lease with {@code u = 0} — a checkout or dependency
+ * step — takes nothing from the pool; it runs under a small fixed limit ({@code
+ * qits.system.targets.release.checkout-memory}), which is charged to {@code M} and checked by the
+ * memory conjunct like any other lease's limit. A RELEASE lease is placed on the available target
+ * with the most free release MB, then the name.
+ *
  * <p><b>The order.</b> One queue across types, {@code priority desc, requested_at asc} (the lease id
  * breaks a tie, so a pass is deterministic). Each lease is considered on its own: one that cannot be
  * placed does not hold back the ones behind it. A lease pinned to a target — by {@code
@@ -152,6 +174,40 @@ public final class SlotAllocator {
     }
   }
 
+  /**
+   * A target's release memory as this pass sees it (qits-3371): {@code total}, the MB it offers (0:
+   * none); {@code used}, the MB its GRANTED, RUNNING and ENDING RELEASE leases take.
+   */
+  public record ReleasePool(int total, int used) {
+
+    /** No release memory offered. */
+    public static final ReleasePool NONE = new ReleasePool(0, 0);
+
+    public ReleasePool {
+      total = Math.max(0, total);
+      used = Math.max(0, used);
+    }
+
+    /** {@code total} as the row holds it: null is none. */
+    public static ReleasePool of(Integer total, int used) {
+      return new ReleasePool(total == null ? 0 : total, used);
+    }
+
+    /** Whether the target offers any release memory. */
+    public boolean offered() {
+      return total > 0;
+    }
+
+    /** The MB still free, never below 0. */
+    public int free() {
+      return Math.max(0, total - used);
+    }
+
+    ReleasePool plus(int units) {
+      return new ReleasePool(total, used + Math.max(0, units));
+    }
+  }
+
   /** What a target offers, as of this pass. */
   public record TargetSlots(
       UUID id,
@@ -164,7 +220,8 @@ public final class SlotAllocator {
       boolean quarantined,
       boolean signedIn,
       Memory memory,
-      Builder builder) {
+      Builder builder,
+      ReleasePool release) {
 
     public TargetSlots {
       reservations = counts(reservations);
@@ -172,6 +229,25 @@ public final class SlotAllocator {
       used = counts(used);
       memory = memory == null ? Memory.UNKNOWN : memory;
       builder = builder == null ? Builder.UNKNOWN : builder;
+      release = release == null ? ReleasePool.NONE : release;
+    }
+
+    /** A target that offers no release memory (qits-3371). */
+    public TargetSlots(
+        UUID id,
+        String name,
+        int total,
+        Map<SlotType, Integer> reservations,
+        Map<SlotType, Integer> maximums,
+        Map<SlotType, Integer> used,
+        boolean connected,
+        boolean quarantined,
+        boolean signedIn,
+        Memory memory,
+        Builder builder) {
+      this(
+          id, name, total, reservations, maximums, used, connected, quarantined, signedIn, memory,
+          builder, null);
     }
 
     /** A target whose builder reports no width (qits-2568): no lease that builds is capped. */
@@ -225,18 +301,32 @@ public final class SlotAllocator {
     public TargetSlots withMemory(Memory memory) {
       return new TargetSlots(
           id, name, total, reservations, maximums, used, connected, quarantined, signedIn, memory,
-          builder);
+          builder, release);
     }
 
     /** The same target with {@code builder} (qits-2568). */
     public TargetSlots withBuilder(Builder builder) {
       return new TargetSlots(
           id, name, total, reservations, maximums, used, connected, quarantined, signedIn, memory,
-          builder);
+          builder, release);
     }
 
+    /** The same target with {@code release} (qits-3371). */
+    public TargetSlots withRelease(ReleasePool release) {
+      return new TargetSlots(
+          id, name, total, reservations, maximums, used, connected, quarantined, signedIn, memory,
+          builder, release);
+    }
+
+    /** The slots its leases take: every type but RELEASE (qits-3371). */
     public int usedTotal() {
-      return used.values().stream().mapToInt(Integer::intValue).sum();
+      int sum = 0;
+      for (Map.Entry<SlotType, Integer> entry : used.entrySet()) {
+        if (entry.getKey().countsSlots()) {
+          sum += entry.getValue();
+        }
+      }
+      return sum;
     }
 
     public int free() {
@@ -266,7 +356,34 @@ public final class SlotAllocator {
           quarantined,
           signedIn,
           memory.plus(type, chargeBytes),
-          builds ? builder.plusOne() : builder);
+          builds ? builder.plusOne() : builder,
+          release);
+    }
+
+    /**
+     * One more lease as {@code request} asks (qits-3371): a RELEASE lease that takes MB counts in the
+     * pool and not in the memory; any other, a 0 MB RELEASE lease too, as {@link #plus(SlotType,
+     * long, boolean)}.
+     */
+    TargetSlots plus(Request request) {
+      if (request.type() != SlotType.RELEASE || request.releaseUnits() <= 0) {
+        return plus(request.type(), request.chargeBytes(), request.builds());
+      }
+      Map<SlotType, Integer> next = new EnumMap<>(used);
+      next.merge(SlotType.RELEASE, 1, Integer::sum);
+      return new TargetSlots(
+          id,
+          name,
+          total,
+          reservations,
+          maximums,
+          next,
+          connected,
+          quarantined,
+          signedIn,
+          memory,
+          builder,
+          release.plus(request.releaseUnits()));
     }
   }
 
@@ -331,7 +448,8 @@ public final class SlotAllocator {
   /**
    * A queued lease. {@code pinnedTo} is its pin or its work volume's target, else null; {@code
    * chargeBytes} its {@code spec.limits.memory} ({@link DockerSizes#charge}); {@code avoiding} the
-   * target it would rather not land on, else null — ignored when it is pinned.
+   * target it would rather not land on, else null — ignored when it is pinned; {@code releaseUnits}
+   * the MB of release memory a RELEASE lease takes (qits-3371), 0 on any other.
    */
   public record Request(
       UUID leaseId,
@@ -341,7 +459,32 @@ public final class SlotAllocator {
       UUID pinnedTo,
       long chargeBytes,
       UUID avoiding,
-      boolean builds) {
+      boolean builds,
+      int releaseUnits) {
+
+    public Request {
+      releaseUnits = Math.max(0, releaseUnits);
+    }
+
+    /** A lease that takes no release memory. */
+    public Request(
+        UUID leaseId,
+        SlotType type,
+        int priority,
+        Instant requestedAt,
+        UUID pinnedTo,
+        long chargeBytes,
+        UUID avoiding,
+        boolean builds) {
+      this(leaseId, type, priority, requestedAt, pinnedTo, chargeBytes, avoiding, builds, 0);
+    }
+
+    /** A RELEASE lease that takes {@code units} MB of release memory (qits-3371). */
+    public static Request release(
+        UUID leaseId, int priority, Instant requestedAt, UUID pinnedTo, long chargeBytes, int units) {
+      return new Request(
+          leaseId, SlotType.RELEASE, priority, requestedAt, pinnedTo, chargeBytes, null, false, units);
+    }
 
     /** A lease that builds no image (qits-2568). */
     public Request(
@@ -409,9 +552,7 @@ public final class SlotAllocator {
     for (Request request : ordered) {
       Decision decision = decide(state, request);
       if (decision.granted()) {
-        state.computeIfPresent(
-            decision.targetId(),
-            (id, target) -> target.plus(request.type(), request.chargeBytes(), request.builds()));
+        state.computeIfPresent(decision.targetId(), (id, target) -> target.plus(request));
       }
       decisions.add(decision);
     }
@@ -446,6 +587,9 @@ public final class SlotAllocator {
       List<TargetSlots> targets, List<Request> queue, SlotType type, long fallbackCharge) {
     Map<UUID, TargetSlots> state = stateOf(targets);
     place(state, queue);
+    if (type == SlotType.RELEASE) {
+      return grantableRelease(targets, state);
+    }
     long fallback = Math.max(0, fallbackCharge);
     List<Grantable> out = new ArrayList<>();
     for (TargetSlots before : targets) {
@@ -475,13 +619,32 @@ public final class SlotAllocator {
     return out;
   }
 
+  /**
+   * {@link #grantable} for RELEASE (qits-3371), counted in MB, not leases: {@code held} is the MB the
+   * target's RELEASE leases take now, {@code grantable} the MB still free once the queue is placed
+   * (0 on a target that is not available or offers none), {@code detail} why it is 0.
+   */
+  private static List<Grantable> grantableRelease(
+      List<TargetSlots> targets, Map<UUID, TargetSlots> state) {
+    List<Grantable> out = new ArrayList<>();
+    for (TargetSlots before : targets) {
+      TargetSlots target = state.get(before.id());
+      String stoppedBy = releaseRefusal(target, 1, 0);
+      int free = stoppedBy == null ? target.release().free() : 0;
+      out.add(
+          new Grantable(
+              target.id(), target.name(), before.release().used(), free, free > 0 ? null : stoppedBy));
+    }
+    return out;
+  }
+
   private static Decision decide(Map<UUID, TargetSlots> state, Request request) {
     if (request.pinnedTo() != null) {
       TargetSlots pinned = state.get(request.pinnedTo());
       if (pinned == null) {
         return new Decision(request.leaseId(), null, "the target it is pinned to is gone");
       }
-      String refusal = refusal(pinned, request.type(), request.chargeBytes(), request.builds());
+      String refusal = refusal(pinned, request);
       return refusal == null
           ? new Decision(request.leaseId(), pinned.id(), null)
           : new Decision(request.leaseId(), null, refusal);
@@ -499,6 +662,9 @@ public final class SlotAllocator {
 
   /** The unpinned rule over {@code candidates}: the most free slots, then the name; else why not. */
   private static Decision choose(Iterable<TargetSlots> candidates, Request request) {
+    if (request.type() == SlotType.RELEASE) {
+      return chooseRelease(candidates, request);
+    }
     TargetSlots best = null;
     TargetSlots signedOut = null;
     boolean memoryShort = false;
@@ -545,6 +711,110 @@ public final class SlotAllocator {
   }
 
   /**
+   * The unpinned rule for a RELEASE lease (qits-3371) over {@code candidates}: the most free release
+   * MB, then the name; else why not.
+   */
+  private static Decision chooseRelease(Iterable<TargetSlots> candidates, Request request) {
+    TargetSlots best = null;
+    boolean offered = false;
+    boolean poolShort = false;
+    for (TargetSlots target : candidates) {
+      if (!target.available() || !target.release().offered()) {
+        continue;
+      }
+      offered = true;
+      if (request.releaseUnits() > target.release().free()) {
+        poolShort = true;
+        continue;
+      }
+      if (releaseRefusal(target, request.releaseUnits(), request.chargeBytes()) != null) {
+        continue;
+      }
+      if (best == null
+          || target.release().free() > best.release().free()
+          || (target.release().free() == best.release().free()
+              && target.name().compareTo(best.name()) < 0)) {
+        best = target;
+      }
+    }
+    if (best != null) {
+      return new Decision(request.leaseId(), best.id(), null);
+    }
+    String detail;
+    if (!offered) {
+      detail = NO_RELEASE_TARGET;
+    } else if (poolShort) {
+      detail = "no target has " + request.releaseUnits() + " MB of release memory free";
+    } else {
+      detail = "no target has memory for " + sized(SlotType.RELEASE, request.chargeBytes());
+    }
+    return new Decision(request.leaseId(), null, detail);
+  }
+
+  /**
+   * Where a release request's work volume is commissioned before any lease mounts it (qits-3371):
+   * the available target that offers release memory with the most of it free, then the name; null
+   * when none. Every later lease of that work is pinned there by the volume.
+   */
+  public static UUID volumeTarget(List<TargetSlots> targets) {
+    TargetSlots best = null;
+    for (TargetSlots target : targets) {
+      if (!target.available() || !target.release().offered()) {
+        continue;
+      }
+      if (best == null
+          || target.release().free() > best.release().free()
+          || (target.release().free() == best.release().free()
+              && target.name().compareTo(best.name()) < 0)) {
+        best = target;
+      }
+    }
+    return best == null ? null : best.id();
+  }
+
+  /** The detail of a RELEASE lease when no available target offers release memory (qits-3371). */
+  public static final String NO_RELEASE_TARGET = "no target offers release memory";
+
+  /**
+   * Why {@code target} would not take a RELEASE lease of {@code units} MB charged {@code
+   * chargeBytes} now (qits-3371); null when it would. A lease of 0 MB takes nothing from the pool,
+   * but its fixed limit must fit the target's memory.
+   */
+  static String releaseRefusal(TargetSlots target, int units, long chargeBytes) {
+    if (target.quarantined()) {
+      return "target " + target.name() + " is quarantined";
+    }
+    if (!target.connected()) {
+      return "target " + target.name() + " is not connected";
+    }
+    if (!target.release().offered()) {
+      return "target " + target.name() + " offers no release memory";
+    }
+    if (units > target.release().free()) {
+      return "target "
+          + target.name()
+          + " has "
+          + target.release().free()
+          + " of "
+          + target.release().total()
+          + " MB of release memory free, not "
+          + units;
+    }
+    if (units == 0 && !memoryFits(target, SlotType.RELEASE, chargeBytes)) {
+      return "target " + target.name() + " has no memory for " + sized(SlotType.RELEASE, chargeBytes);
+    }
+    return null;
+  }
+
+  /** Why {@code target} would not take {@code request} now; null when it would. */
+  static String refusal(TargetSlots target, Request request) {
+    if (request.type() == SlotType.RELEASE) {
+      return releaseRefusal(target, request.releaseUnits(), request.chargeBytes());
+    }
+    return refusal(target, request.type(), request.chargeBytes(), request.builds());
+  }
+
+  /**
    * Why {@code target} would not take a lease of {@code type} charged {@code chargeBytes} now; null
    * when it would.
    */
@@ -552,8 +822,14 @@ public final class SlotAllocator {
     return refusal(target, type, chargeBytes, false);
   }
 
-  /** {@link #refusal(TargetSlots, SlotType, long)} for a lease that builds when {@code builds}. */
+  /**
+   * {@link #refusal(TargetSlots, SlotType, long)} for a lease that builds when {@code builds}. A
+   * RELEASE lease is asked as one of 0 MB ({@link #releaseRefusal}).
+   */
   static String refusal(TargetSlots target, SlotType type, long chargeBytes, boolean builds) {
+    if (type == SlotType.RELEASE) {
+      return releaseRefusal(target, 0, chargeBytes);
+    }
     if (target.quarantined()) {
       return "target " + target.name() + " is quarantined";
     }
@@ -643,7 +919,7 @@ public final class SlotAllocator {
     }
     Map<SlotType, Integer> honoured = honouredReservations(target, type);
     for (SlotType u : SlotType.values()) {
-      if (u != type) {
+      if (u != type && u.countsSlots()) {
         int unused = Math.max(0, honoured.get(u) - target.used().getOrDefault(u, 0));
         needed += unused * memory.lastCharge().getOrDefault(u, 0L);
       }
@@ -659,7 +935,8 @@ public final class SlotAllocator {
    * ≤ A}) are honoured whole; ones it cannot are honoured in priority order rather than dropped, so
    * ws-proof (14 GiB, an 8 GiB builder, ci 2 and workspace 1 at 6g) honours ci 1 and workspace 0 and
    * always keeps one 6g CI lease's memory free. Every {@code h[u]} is 0 when the reservations are
-   * ignored in slots ({@code Σ r > T}); {@code h = r} when the capacity is unknown.
+   * ignored in slots ({@code Σ r > T}); {@code h = r} when the capacity is unknown. RELEASE has no
+   * reservation and no key (qits-3371).
    */
   public static Map<SlotType, Integer> honouredReservations(TargetSlots target, SlotType type) {
     Map<SlotType, Integer> honoured = new EnumMap<>(SlotType.class);
@@ -672,6 +949,9 @@ public final class SlotAllocator {
                 0L,
                 memory.capacityBytes() - (takesCi(target, type) ? memory.builderBytes() : 0L));
     for (SlotType u : SlotType.values()) {
+      if (!u.countsSlots()) {
+        continue;
+      }
       int reserved = target.reservations().getOrDefault(u, 0);
       long price = memory.lastCharge().getOrDefault(u, 0L);
       int h;
@@ -825,7 +1105,7 @@ public final class SlotAllocator {
     for (SlotType type : SlotType.values()) {
       Integer maximum = maximums == null ? null : maximums.get(type);
       Long price = prices == null ? null : prices.get(type);
-      if ((maximum != null && maximum <= 0) || price == null || price <= 0) {
+      if (!type.countsSlots() || (maximum != null && maximum <= 0) || price == null || price <= 0) {
         continue;
       }
       boolean charged = type == SlotType.CI || reservesCi;
@@ -881,19 +1161,24 @@ public final class SlotAllocator {
     return fits(total, reservations, null, used, type);
   }
 
-  /** The rule over bare numbers; a null map or a null value in {@code maximums} is no ceiling. */
+  /**
+   * The rule over bare numbers; a null map or a null value in {@code maximums} is no ceiling. A
+   * RELEASE lease never fits it: it takes release memory, not a slot (qits-3371).
+   */
   public static boolean fits(
       int total,
       Map<SlotType, Integer> reservations,
       Map<SlotType, Integer> maximums,
       Map<SlotType, Integer> used,
       SlotType type) {
-    if (atMaximum(maximums, used, type)) {
+    if (!type.countsSlots() || atMaximum(maximums, used, type)) {
       return false;
     }
     int usedTotal = 0;
     for (SlotType u : SlotType.values()) {
-      usedTotal += used.getOrDefault(u, 0);
+      if (u.countsSlots()) {
+        usedTotal += used.getOrDefault(u, 0);
+      }
     }
     if (usedTotal >= total) {
       return false;

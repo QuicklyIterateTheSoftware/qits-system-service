@@ -368,6 +368,31 @@ public class ProviderStates {
    */
   public static final String AN_UNUSED_AGENT_WORK_VOLUME = "an unused agent work volume";
 
+  /**
+   * qits-release's RELEASE lease {@code rr-1-build} (work key {@code rr-1}), taking 4000 MB of
+   * release memory, QUEUED (qits-3371).
+   */
+  public static final String A_QUEUED_RELEASE_LEASE = "a queued release lease";
+
+  /**
+   * The same lease RUNNING on target {@code lab}, which offers 8000 MB of release memory, its work
+   * volume there, its runner connected.
+   */
+  public static final String A_RUNNING_RELEASE_LEASE = "a running release lease";
+
+  /**
+   * Target {@code lab}, its runner connected, offering 8000 MB of release memory, and no work
+   * volume yet (qits-3371): the state a release request's volume is first held in. Params {@code
+   * authorization} (qits-release's bearer), {@code targetId} and {@code workKey} ({@code rr-1}).
+   */
+  public static final String A_TARGET_OFFERING_RELEASE_MEMORY = "a target offering release memory";
+
+  /**
+   * {@link #A_TARGET_OFFERING_RELEASE_MEMORY} with qits-release's work volume {@code rr-1} held on
+   * it and no lease ever (qits-3371): the state its hold is answered as it is, and its purge.
+   */
+  public static final String A_HELD_RELEASE_WORK_VOLUME = "a held release work volume";
+
   /** Target {@code lab}, its runner connected and served, no sign-in running (qits-1593). */
   public static final String A_CONNECTED_TARGET = "a connected target";
 
@@ -475,6 +500,18 @@ public class ProviderStates {
 
   static final String AGENT_IMAGE = "registry.qits.wohlben.eu/qits/agent:2026.1";
 
+  /** qits-release's bearer (qits-3371). */
+  static final String RELEASE_BEARER = "Bearer qits_tok_contract-qits-release";
+
+  /** A release step's image: any build image (qits-3371). */
+  static final String RELEASE_IMAGE = "registry.qits.wohlben.eu/qits/build-images/maven:2026.1";
+
+  /** The release memory the RELEASE states' target offers, in MB. */
+  static final int RELEASE_POOL = 8000;
+
+  /** The release memory the RELEASE states' lease takes, in MB. */
+  static final int RELEASE_LEASE_MB = 4000;
+
   /** A tenant's lease, as the per-tenant states stand it up. */
   record Tenant(
       String app, String client, String bearer, SlotType type, String image, String ownerRef,
@@ -546,6 +583,16 @@ public class ProviderStates {
           AGENT_IMAGE,
           AGENT_ID,
           "agent-" + AGENT_ID);
+
+  static final Tenant RELEASES =
+      new Tenant(
+          "qits-release",
+          "dev-qits-release",
+          RELEASE_BEARER,
+          SlotType.RELEASE,
+          RELEASE_IMAGE,
+          "rr-1-build",
+          "rr-1");
 
   public record Setup(Map<String, String> params, Set<String> uniqueTokens) {
     Setup(Map<String, String> params) {
@@ -623,6 +670,10 @@ public class ProviderStates {
     states.put(A_QUEUED_AGENT_LEASE, () -> tenantLease(AGENTS, LeaseState.QUEUED));
     states.put(A_RUNNING_AGENT_LEASE, () -> tenantLease(AGENTS, LeaseState.RUNNING));
     states.put(AN_UNUSED_AGENT_WORK_VOLUME, this::anUnusedAgentWorkVolume);
+    states.put(A_QUEUED_RELEASE_LEASE, () -> tenantLease(RELEASES, LeaseState.QUEUED));
+    states.put(A_RUNNING_RELEASE_LEASE, () -> tenantLease(RELEASES, LeaseState.RUNNING));
+    states.put(A_TARGET_OFFERING_RELEASE_MEMORY, () -> aTargetOfferingReleaseMemory(false));
+    states.put(A_HELD_RELEASE_WORK_VOLUME, () -> aTargetOfferingReleaseMemory(true));
     states.put(A_CONNECTED_TARGET, this::aConnectedTarget);
     states.put(A_CLAUDE_SIGN_IN_AWAITING_ITS_CODE, this::aClaudeSignInAwaitingItsCode);
     states.put(A_CONNECTED_TARGET_WITH_LEASES, this::aConnectedTargetWithLeases);
@@ -1131,6 +1182,10 @@ public class ProviderStates {
     boolean placed = state != LeaseState.QUEUED;
     if (placed) {
       TargetRows.target(target, "lab", 6, "target-runner-client-lab", false);
+      if (tenant.type() == SlotType.RELEASE) {
+        QuarkusTransaction.requiringNew()
+            .run(() -> Target.<Target>findById(target).maxReleaseMemory = RELEASE_POOL);
+      }
     }
     TargetRows.lease(id, tenant.type(), tenant.app(), tenant.ownerRef(), state, placed ? target : null);
     QuarkusTransaction.requiringNew()
@@ -1138,10 +1193,14 @@ public class ProviderStates {
             () -> {
               Lease lease = Lease.findById(id);
               lease.workKey = tenant.workKey();
+              boolean release = tenant.type() == SlotType.RELEASE;
+              lease.releaseMemory = release ? RELEASE_LEASE_MB : null;
               lease.spec =
                   "{\"env\":{\"QITS_TOKEN\":\"qits_tok_lease\"},\"image\":\""
                       + tenant.image()
-                      + "\",\"limits\":{\"memory\":\"4g\"},\"user\":\"1000\"}";
+                      + "\",\"limits\":{\"memory\":\""
+                      + (release ? RELEASE_LEASE_MB + "m" : "4g")
+                      + "\"},\"user\":\"1000\"}";
               lease.specHash = "spec-hash-1";
               if (state == LeaseState.QUEUED) {
                 lease.detail =
@@ -1176,6 +1235,38 @@ public class ProviderStates {
     if (placed) {
       params.put("targetId", TARGET_ID);
     }
+    return new Setup(params);
+  }
+
+  /**
+   * {@link #A_TARGET_OFFERING_RELEASE_MEMORY}, and {@link #A_HELD_RELEASE_WORK_VOLUME} when {@code
+   * held}: target {@code lab} connected, offering {@link #RELEASE_POOL} MB, qits-release's bearer.
+   */
+  private Setup aTargetOfferingReleaseMemory(boolean held) {
+    fresh();
+    UUID target = UUID.fromString(TARGET_ID);
+    TargetRows.target(target, "lab", 6, "target-runner-client-lab", false);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Target row = Target.findById(target);
+              row.maxReleaseMemory = RELEASE_POOL;
+              if (held) {
+                WorkVolume volume = new WorkVolume();
+                volume.ownerApp = RELEASES.app();
+                volume.workKey = RELEASES.workKey();
+                volume.targetId = target;
+                volume.volumeName = "qits-system-runner-work-" + RELEASES.workKey() + "-00000000";
+                volume.createdAt = TargetRows.T0;
+                volume.persist();
+              }
+            });
+    bearers.grant(RELEASES.bearer(), RELEASES.client(), "qits:system");
+    connectRunner(6);
+    Map<String, String> params = new TreeMap<>();
+    params.put("authorization", RELEASES.bearer());
+    params.put("targetId", TARGET_ID);
+    params.put("workKey", RELEASES.workKey());
     return new Setup(params);
   }
 

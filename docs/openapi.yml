@@ -157,7 +157,7 @@ components:
       properties:
         slotType:
           type: string
-          description: "CI, WORKSPACE, DESK or AGENT; must be the caller's"
+          description: "CI, WORKSPACE, DESK, AGENT or RELEASE; must be the caller's"
         ownerRef:
           type: string
           description: "The owner's own key for the work (a run id, a row id)"
@@ -165,8 +165,8 @@ components:
           $ref: "#/components/schemas/UUID"
         workKey:
           type: string
-          description: "ws-<rowId>, desk-<deskId> or agent-<agentId>: the work volume,\
-            \ kept between leases"
+          description: "ws-<rowId>, desk-<deskId>, agent-<agentId>, or a release request's\
+            \ key: the work volume, kept between leases. Required on a RELEASE lease"
         priority:
           type: integer
           format: int32
@@ -194,6 +194,14 @@ components:
           description: The lease sends image builds to the target's shared builder
             (qits-2568); placement caps such leases per target at the builder gate's
             width plus one. Kept only on a CI lease; default false
+        releaseMemory:
+          type: integer
+          format: int32
+          description: "The MB of release memory a RELEASE lease takes (qits-3371);\
+            \ required on one, refused on any other type. Its container's memory limit\
+            \ becomes this many MB. 0 is a checkout or dependency step: it takes no\
+            \ release memory and runs under the fixed qits.system.targets.release.checkout-memory\
+            \ limit"
     CreateTargetRequest:
       type: object
       required:
@@ -518,6 +526,12 @@ components:
           description: "The refresh counter: each refresh raises it by one and the\
             \ runner recreates the container, keeping its work volume; 0 is never\
             \ refreshed"
+        releaseMemory:
+          type: integer
+          format: int32
+          description: "The MB of release memory a RELEASE lease takes (qits-3371);\
+            \ 0 is a checkout or dependency step, which takes none. Null on every\
+            \ other type"
     LogChunk:
       type: object
       properties:
@@ -711,6 +725,13 @@ components:
             \ every option: the first option on commissions it, the last one off gives\
             \ it back; the runner is acked again either way. Absent or null leaves\
             \ it"
+        releaseMemory:
+          type: integer
+          format: int32
+          description: "The release memory the target offers to RELEASE leases, in\
+            \ MB (qits-3371): a whole number, at most the target's memory less its\
+            \ node memory reserve. Held back from the memory of every other lease.\
+            \ Absent leaves it, an explicit null or 0 offers none"
     RegisterTargetRequest:
       type: object
       properties:
@@ -867,6 +888,7 @@ components:
       - WORKSPACE
       - DESK
       - AGENT
+      - RELEASE
     StartTargetSignInRequest:
       type: object
       required:
@@ -1003,6 +1025,11 @@ components:
             \ artifacts, images. Asked by POST /system/api/targets/{id}/node-mirror/reset,\
             \ applied by the runner at its next ack; the runner's nodeMirror health\
             \ check reports the generation it applied"
+        releaseMemory:
+          $ref: "#/components/schemas/TargetReleaseMemory"
+          description: "The release memory the target offers to RELEASE leases, in\
+            \ MB (qits-3371); null when it offers none. Set by PATCH releaseMemory"
+          type: object
     TargetAuditRow:
       type: object
       properties:
@@ -1216,6 +1243,22 @@ components:
         subject:
           type: string
           description: Compared to the target's live registration token's subject
+    TargetReleaseMemory:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int32
+          description: The MB it offers; held back from the memory of every other
+            lease
+        used:
+          type: integer
+          format: int32
+          description: "The MB its GRANTED, RUNNING and ENDING RELEASE leases take"
+        free:
+          type: integer
+          format: int32
+          description: "total less used, never below 0"
     TargetSignIn:
       type: object
       properties:
@@ -2215,6 +2258,9 @@ paths:
   /system/api/targets/capacity:
     get:
       summary: How many more leases of a slot type the targets can grant now
+      description: "For RELEASE (qits-3371) the figures are MB of release memory,\
+        \ not leases: held is the MB its leases take, grantable the MB still free\
+        \ once the queue is placed; queued still counts leases"
       operationId: getTargetCapacity
       parameters:
       - name: slotType
@@ -2301,7 +2347,7 @@ paths:
   /system/api/targets/{id}:
     patch:
       summary: "Change a target's description, reservations, maximums, node memory\
-        \ reserve, slots setting or node mirror"
+        \ reserve, slots setting, node mirror or release memory"
       operationId: patchTarget
       parameters:
       - name: id
@@ -2324,9 +2370,10 @@ paths:
                 $ref: "#/components/schemas/Target"
         "400":
           description: "A malformed description, reservation, maximum, node memory\
-            \ reserve or slots setting; SLOTS_EXCEED_MEMORY: the target's reported\
-            \ memory can never hold the maximum or the reservations, and the message\
-            \ names the limit"
+            \ reserve, slots setting or release memory; SLOTS_EXCEED_MEMORY: the target's\
+            \ reported memory can never hold the maximum or the reservations, and\
+            \ the message names the limit; RELEASE_MEMORY_EXCEEDS_MEMORY: the release\
+            \ memory is above the target's memory less its node memory reserve"
         "404":
           description: No such target
         "409":
@@ -3458,6 +3505,46 @@ paths:
       security:
       - SecurityScheme:
         - qits:system
+    put:
+      summary: "Hold the caller's work volume with no lease (qits-3371): a RELEASE\
+        \ tenant's volume for a release request, kept until the caller purges it.\
+        \ Placed on the available target with the most free release memory; every\
+        \ lease of that work is pinned there. An existing volume is answered as it\
+        \ is"
+      operationId: holdWorkVolume
+      parameters:
+      - name: workKey
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "201":
+          description: Held; the target's runner makes it with its next estate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkVolume"
+        "200":
+          description: Already held
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkVolume"
+        "400":
+          description: A malformed work key
+        "403":
+          description: "NOT_A_TENANT, or SLOT_TYPE_NOT_YOURS: not a RELEASE tenant"
+        "409":
+          description: "WORK_VOLUME_PURGING: the volume is being purged; NO_RELEASE_TARGET:\
+            \ no available target offers release memory"
+        "401":
+          description: Not Authorized
+      tags:
+      - Work Volume Controller
+      security:
+      - SecurityScheme:
+        - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1206.202456
+  version: 2026.1207.143814

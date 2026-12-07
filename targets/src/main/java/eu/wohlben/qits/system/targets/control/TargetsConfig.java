@@ -16,14 +16,14 @@ public interface TargetsConfig {
 
   /**
    * {@code <application>} → the slot type it may lease ({@code CI}, {@code WORKSPACE}, {@code
-   * DESK}, {@code AGENT}).
+   * DESK}, {@code AGENT}, {@code RELEASE}).
    */
   Map<String, String> tenants();
 
   /** The {@code <environment>-} prefix stripped from a caller's client id. */
   String environment();
 
-  /** {@code ci|workspace|desk|agent} → the prefix a lease's {@code spec.image} must start with. */
+  /** {@code ci|workspace|desk|agent|release} → the prefix a lease's {@code spec.image} must start with. */
   Map<String, String> slotImages();
 
   /** The login probe's image when no WORKSPACE, DESK or AGENT lease names one; see {@code ProbeImages}. */
@@ -87,6 +87,18 @@ public interface TargetsConfig {
 
   /** The issues filed when a harness sign-in is missing or dead (qits-2904, {@code issues/}). */
   LoginIssues loginIssues();
+
+  /** The RELEASE slot type's settings (qits-3371). */
+  Release release();
+
+  /** The RELEASE slot type's settings (qits-3371). */
+  interface Release {
+    /**
+     * The fixed memory limit of a RELEASE lease that takes no release memory: a checkout or
+     * dependency step. A docker size.
+     */
+    String checkoutMemory();
+  }
 
   /** Sent to every runner in its {@code ack}. */
   interface RegistryMirrors {

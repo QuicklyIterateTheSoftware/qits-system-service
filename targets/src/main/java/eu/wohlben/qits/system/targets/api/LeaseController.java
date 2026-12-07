@@ -35,8 +35,9 @@ import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * {@code /system/api/leases}: qits-ci, qits-workspaces and qits-projects ask for a slot of their
- * type, roll its spec and end it. The owner is the caller's application ({@link OwnerIdentity}),
+ * {@code /system/api/leases}: qits-ci, qits-workspaces, qits-projects, qits-agents and qits-release
+ * ask for a slot of their type, roll its spec and end it. A RELEASE lease asks for MB of release
+ * memory instead of a slot (qits-3371). The owner is the caller's application ({@link OwnerIdentity}),
  * never a body field. A {@code qits:system} caller reads its own leases; an administrator, the
  * delivery desk's administrator or an agent reads every lease. An operator ({@code qits:admin},
  * {@code qits:admin-agent}, {@code qits:desk-admin}) ends any lease, and every such end is a
@@ -80,14 +81,15 @@ public class LeaseController {
 
   @Schema(name = "CreateLeaseRequest")
   public record CreateLeaseRequest(
-      @Schema(description = "CI, WORKSPACE, DESK or AGENT; must be the caller's", required = true)
+      @Schema(description = "CI, WORKSPACE, DESK, AGENT or RELEASE; must be the caller's", required = true)
           String slotType,
       @Schema(description = "The owner's own key for the work (a run id, a row id)", required = true)
           String ownerRef,
       UUID projectId,
       @Schema(
               description =
-                  "ws-<rowId>, desk-<deskId> or agent-<agentId>: the work volume, kept between leases")
+                  "ws-<rowId>, desk-<deskId>, agent-<agentId>, or a release request's key: the work"
+                      + " volume, kept between leases. Required on a RELEASE lease")
           String workKey,
       @Schema(description = "Higher first; default 0") Integer priority,
       @Schema(description = "LeaseSpec{image, env, user, limits}", required = true) JsonNode spec,
@@ -101,7 +103,14 @@ public class LeaseController {
                   "The lease sends image builds to the target's shared builder (qits-2568);"
                       + " placement caps such leases per target at the builder gate's width plus"
                       + " one. Kept only on a CI lease; default false")
-          Boolean builds) {}
+          Boolean builds,
+      @Schema(
+              description =
+                  "The MB of release memory a RELEASE lease takes (qits-3371); required on one,"
+                      + " refused on any other type. Its container's memory limit becomes this many"
+                      + " MB. 0 is a checkout or dependency step: it takes no release memory and runs"
+                      + " under the fixed qits.system.targets.release.checkout-memory limit")
+          Integer releaseMemory) {}
 
   @Schema(name = "ReplaceLeaseSpecRequest")
   public record ReplaceSpecRequest(@Schema(required = true) JsonNode spec) {}
@@ -123,7 +132,7 @@ public class LeaseController {
     }
     SlotType type = SlotType.parse(request.slotType());
     if (type == null) {
-      throw TargetRefusal.badRequest("A lease's slotType is CI, WORKSPACE, DESK or AGENT");
+      throw TargetRefusal.badRequest("A lease's slotType is CI, WORKSPACE, DESK, AGENT or RELEASE");
     }
     String owner = owners.requireTenantOf(identity, type);
     Lease lease =
@@ -139,7 +148,8 @@ public class LeaseController {
                 request.pinTargetId(),
                 request.adopt(),
                 request.avoidTargetId(),
-                Boolean.TRUE.equals(request.builds())));
+                Boolean.TRUE.equals(request.builds()),
+                request.releaseMemory()));
     return Response.status(Response.Status.CREATED).entity(TargetViews.view(lease)).build();
   }
 
