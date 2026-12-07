@@ -70,7 +70,9 @@ public class WorkVolumes {
    * it is, else a new one on {@link TargetAllocation#volumeTargetInTransaction}'s target. The
    * target's estate then names it, so its runner makes it.
    *
-   * @throws TargetRefusal 400 for a malformed work key; 409 {@link TargetRefusal#WORK_VOLUME_PURGING}
+   * @throws TargetRefusal 400 for a malformed work key, {@link TargetRefusal#NOT_A_RELEASE_WORK_KEY}
+   *     for one that does not start with {@code rel-} (qits-3408); 409 {@link
+   *     TargetRefusal#WORK_VOLUME_PURGING}
    *     while the volume is marked for purging; 409 {@link TargetRefusal#NO_RELEASE_TARGET} when no
    *     available target offers release memory
    */
@@ -79,6 +81,7 @@ public class WorkVolumes {
       throw TargetRefusal.badRequest(
           "A work key is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'");
     }
+    Leases.requireReleaseWorkKey(workKey);
     Commissioned commissioned;
     try {
       commissioned = QuarkusTransaction.requiringNew().call(() -> held(ownerApp, workKey));

@@ -94,6 +94,22 @@ public final class TargetRows {
             });
   }
 
+  /** A work volume of {@code ownerApp} for {@code workKey} held on {@code targetId}, as the runner names it. */
+  public static void workVolume(String ownerApp, String workKey, UUID targetId) {
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              WorkVolume volume = new WorkVolume();
+              volume.ownerApp = ownerApp;
+              volume.workKey = workKey;
+              volume.targetId = targetId;
+              volume.volumeName =
+                  "qits-system-runner-work-" + workKey + "-" + targetId.toString().substring(0, 8);
+              volume.createdAt = T0;
+              volume.persist();
+            });
+  }
+
   /** Sets the memory a target reports: its MemTotal and its builder's cap, null for none. */
   public static void memory(UUID id, Long memoryTotalBytes, Long builderMemoryBytes) {
     QuarkusTransaction.requiringNew()

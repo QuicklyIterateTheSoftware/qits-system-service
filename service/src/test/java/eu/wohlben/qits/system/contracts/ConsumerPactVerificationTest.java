@@ -446,6 +446,11 @@ class ConsumerPactVerificationTest {
     return states.params(ProviderStates.A_HELD_RELEASE_WORK_VOLUME);
   }
 
+  @State(ProviderStates.AN_EXITED_RELEASE_LEASE)
+  Map<String, String> anExitedReleaseLease() {
+    return states.params(ProviderStates.AN_EXITED_RELEASE_LEASE);
+  }
+
   @State(ProviderStates.A_CONNECTED_TARGET)
   Map<String, String> aConnectedTarget() {
     return states.params(ProviderStates.A_CONNECTED_TARGET);

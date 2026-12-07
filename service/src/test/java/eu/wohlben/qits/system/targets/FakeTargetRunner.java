@@ -315,15 +315,6 @@ public final class FakeTargetRunner implements AutoCloseable {
             Object images = frame.get("warmImages");
             warmImages.add(images == null ? ABSENT : images);
             rawEstates.add(JSON.readValue(partial.toString(), Map.class));
-            // The pinned protocol jar has no RELEASE (qits-3371): read such an entry as CI.
-            if (frame.get(SystemRunnerProtocol.Field.LEASES) instanceof List<?> leases) {
-              for (Object entry : leases) {
-                if (entry instanceof Map<?, ?> lease
-                    && "RELEASE".equals(lease.get(SystemRunnerProtocol.Field.SLOT_TYPE))) {
-                  ((Map<String, Object>) lease).put(SystemRunnerProtocol.Field.SLOT_TYPE, "CI");
-                }
-              }
-            }
           }
           RunnerMessage message = CODEC.decode(frame);
           Function<Docker, DockerResult> answer = answering.get();

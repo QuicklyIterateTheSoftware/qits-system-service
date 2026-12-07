@@ -88,8 +88,9 @@ public class LeaseController {
       UUID projectId,
       @Schema(
               description =
-                  "ws-<rowId>, desk-<deskId>, agent-<agentId>, or a release request's key: the work"
-                      + " volume, kept between leases. Required on a RELEASE lease")
+                  "ws-<rowId>, desk-<deskId>, agent-<agentId>, or rel-<request>: the work volume,"
+                      + " kept between leases. Required on a RELEASE lease, and there it must start"
+                      + " with rel- (qits-3408)")
           String workKey,
       @Schema(description = "Higher first; default 0") Integer priority,
       @Schema(description = "LeaseSpec{image, env, user, limits}", required = true) JsonNode spec,
@@ -123,7 +124,11 @@ public class LeaseController {
       responseCode = "201",
       description = "The lease, QUEUED",
       content = @Content(schema = @Schema(implementation = TargetViews.LeaseDto.class)))
-  @APIResponse(responseCode = "400", description = "A malformed request, or IMAGE_NOT_ALLOWED")
+  @APIResponse(
+      responseCode = "400",
+      description =
+          "A malformed request, IMAGE_NOT_ALLOWED, or NOT_A_RELEASE_WORK_KEY: a RELEASE lease's"
+              + " work key does not start with rel-")
   @APIResponse(responseCode = "403", description = "NOT_A_TENANT, or SLOT_TYPE_NOT_YOURS")
   @APIResponse(responseCode = "409", description = "LEASE_EXISTS: a live lease for this ownerRef")
   public Response create(CreateLeaseRequest request) {

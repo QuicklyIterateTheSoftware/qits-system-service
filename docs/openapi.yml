@@ -165,8 +165,9 @@ components:
           $ref: "#/components/schemas/UUID"
         workKey:
           type: string
-          description: "ws-<rowId>, desk-<deskId>, agent-<agentId>, or a release request's\
-            \ key: the work volume, kept between leases. Required on a RELEASE lease"
+          description: "ws-<rowId>, desk-<deskId>, agent-<agentId>, or rel-<request>:\
+            \ the work volume, kept between leases. Required on a RELEASE lease, and\
+            \ there it must start with rel- (qits-3408)"
         priority:
           type: integer
           format: int32
@@ -532,6 +533,31 @@ components:
           description: "The MB of release memory a RELEASE lease takes (qits-3371);\
             \ 0 is a checkout or dependency step, which takes none. Null on every\
             \ other type"
+    LeaseLogPage:
+      type: object
+      required:
+      - leaseId
+      - text
+      - truncated
+      properties:
+        leaseId:
+          type: string
+          description: The lease
+        text:
+          type: string
+          description: "The page's lines, each ending in a newline and starting with\
+            \ docker's RFC 3339 timestamp (nanoseconds) and a space; stderr is joined\
+            \ to stdout. Secret values are redacted. Empty when no line is after `after`"
+        truncated:
+          type: boolean
+          description: "More of the log is there now: ask again with after = next.\
+            \ False: the page reaches the end of the log so far"
+        next:
+          type: string
+          description: "The `after` of the next page: the last line's timestamp, else\
+            \ the `after` asked (null when none was). A full page of lines that all\
+            \ share the asked instant moves it on by one nanosecond, so a reader is\
+            \ never stuck"
     LogChunk:
       type: object
       properties:
@@ -1503,7 +1529,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Lease"
         "400":
-          description: "A malformed request, or IMAGE_NOT_ALLOWED"
+          description: "A malformed request, IMAGE_NOT_ALLOWED, or NOT_A_RELEASE_WORK_KEY:\
+            \ a RELEASE lease's work key does not start with rel-"
         "403":
           description: "NOT_A_TENANT, or SLOT_TYPE_NOT_YOURS"
         "409":
@@ -1584,6 +1611,55 @@ paths:
           description: Not Authorized
       tags:
       - Lease Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+  /system/api/leases/{id}/log-page:
+    get:
+      summary: "One page of a RELEASE lease's step log: the lines after `after`, at\
+        \ most 1 MiB. Its owner reads its own lease; an operator any (qits-3408)"
+      operationId: leaseLogPage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - description: "An RFC 3339 instant, the `next` of the page before; absent reads\
+          \ from the start"
+        name: after
+        in: query
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaseLogPage"
+        "400":
+          description: '`after` is not an RFC 3339 instant'
+        "403":
+          description: "DOCKER_REFUSED: the runner refused the page (a runner before\
+            \ qits-3372)"
+        "404":
+          description: "No such lease, not the caller's, on no target yet, or its\
+            \ container is not there"
+        "409":
+          description: "NOT_A_RELEASE_LEASE: the lease is not RELEASE; TARGET_UNAVAILABLE:\
+            \ its target's runner is not connected"
+        "502":
+          description: "DOCKER_FAILED: docker on the target failed"
+        "504":
+          description: "DOCKER_TIMEOUT: the runner did not answer"
+        "401":
+          description: Not Authorized
+      tags:
+      - Lease Log Page Controller
       security:
       - SecurityScheme:
         - qits:system
@@ -3532,7 +3608,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/WorkVolume"
         "400":
-          description: A malformed work key
+          description: "A malformed work key, or NOT_A_RELEASE_WORK_KEY: it does not\
+            \ start with rel- (qits-3408)"
         "403":
           description: "NOT_A_TENANT, or SLOT_TYPE_NOT_YOURS: not a RELEASE tenant"
         "409":
@@ -3547,4 +3624,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1207.143814
+  version: 2026.1207.194231

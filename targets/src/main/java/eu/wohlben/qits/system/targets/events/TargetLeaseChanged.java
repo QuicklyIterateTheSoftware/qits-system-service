@@ -29,6 +29,10 @@ import java.util.UUID;
  * no screen shows. Null, and absent from the payload, while the lease is QUEUED (no target yet) or
  * when the target is gone. {@code targetName}, not {@code name}: {@link QitsEvent#name()} is the
  * event's own label.
+ *
+ * <p>{@code oomKilled} is docker's {@code State.OOMKilled} of the lease's exited container, as the
+ * lease view carries it (qits-3408): with {@code exitCode} it tells a step that failed from one the
+ * OOM killer stopped. Null, and absent from the payload, until a runner reported it.
  */
 public record TargetLeaseChanged(
     UUID eventId,
@@ -44,7 +48,8 @@ public record TargetLeaseChanged(
     String oomScope,
     Instant occurredAt,
     String projectId,
-    String targetName)
+    String targetName,
+    Boolean oomKilled)
     implements QitsEvent {
 
   public TargetLeaseChanged {
@@ -112,6 +117,40 @@ public record TargetLeaseChanged(
         null);
   }
 
+  /** The shape before {@code oomKilled} (qits-3408), identity included: none reported. */
+  public TargetLeaseChanged(
+      UUID eventId,
+      String leaseId,
+      String ownerApp,
+      String ownerRef,
+      String slotType,
+      String targetId,
+      String state,
+      Integer exitCode,
+      String detail,
+      Long oomKills,
+      String oomScope,
+      Instant occurredAt,
+      String projectId,
+      String targetName) {
+    this(
+        eventId,
+        leaseId,
+        ownerApp,
+        ownerRef,
+        slotType,
+        targetId,
+        state,
+        exitCode,
+        detail,
+        oomKills,
+        oomScope,
+        occurredAt,
+        projectId,
+        targetName,
+        null);
+  }
+
   /**
    * This event with the slug of the project the lease belongs to (qits-2907): the payload's {@code
    * projectId}, which the events store filters a project's events by ({@code
@@ -132,7 +171,8 @@ public record TargetLeaseChanged(
         oomScope,
         occurredAt,
         projectId,
-        targetName);
+        targetName,
+        oomKilled);
   }
 
   /**
@@ -154,6 +194,30 @@ public record TargetLeaseChanged(
         oomScope,
         occurredAt,
         projectId,
-        targetName);
+        targetName,
+        oomKilled);
+  }
+
+  /**
+   * This event with docker's {@code State.OOMKilled} of the lease's container (qits-3408). Null
+   * leaves it out of the payload.
+   */
+  public TargetLeaseChanged withOomKilled(Boolean oomKilled) {
+    return new TargetLeaseChanged(
+        eventId,
+        leaseId,
+        ownerApp,
+        ownerRef,
+        slotType,
+        targetId,
+        state,
+        exitCode,
+        detail,
+        oomKills,
+        oomScope,
+        occurredAt,
+        projectId,
+        targetName,
+        oomKilled);
   }
 }

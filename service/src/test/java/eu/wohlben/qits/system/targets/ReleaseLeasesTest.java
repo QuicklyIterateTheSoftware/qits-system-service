@@ -180,9 +180,9 @@ class ReleaseLeasesTest {
       throws Exception {
     UUID target = connectedLab();
     offer(target, "8000").then().statusCode(200);
-    hold("rr-1").then().statusCode(201).body("targetId", equalTo(target.toString()));
+    hold("rel-rr-1").then().statusCode(201).body("targetId", equalTo(target.toString()));
 
-    UUID big = build("rr-1-build-a", "rr-1", 4000);
+    UUID big = build("rel-rr-1-build-a", "rel-rr-1", 4000);
     allocation.pass();
     assertEquals(LeaseState.GRANTED, TargetRows.reload(big).state);
     assertEquals(target, TargetRows.reload(big).targetId);
@@ -205,15 +205,15 @@ class ReleaseLeasesTest {
     // Four more of 1000 MB each: more leases than the target has slots, and all fit.
     List<UUID> small =
         List.of(
-            build("rr-1-build-b", "rr-1", 1000),
-            build("rr-1-build-c", "rr-1", 1000),
-            build("rr-1-build-d", "rr-1", 1000),
-            build("rr-1-build-e", "rr-1", 1000));
+            build("rel-rr-1-build-b", "rel-rr-1", 1000),
+            build("rel-rr-1-build-c", "rel-rr-1", 1000),
+            build("rel-rr-1-build-d", "rel-rr-1", 1000),
+            build("rel-rr-1-build-e", "rel-rr-1", 1000));
     allocation.pass();
     for (UUID lease : small) {
       assertEquals(LeaseState.GRANTED, TargetRows.reload(lease).state);
     }
-    UUID over = build("rr-1-build-f", "rr-1", 1);
+    UUID over = build("rel-rr-1-build-f", "rel-rr-1", 1);
     allocation.pass();
     assertEquals(LeaseState.QUEUED, TargetRows.reload(over).state);
     assertEquals(
@@ -233,12 +233,12 @@ class ReleaseLeasesTest {
       throws Exception {
     UUID target = connectedLab();
     offer(target, "8000").then().statusCode(200);
-    hold("rr-2").then().statusCode(201);
-    UUID all = build("rr-2-build", "rr-2", 8000);
+    hold("rel-rr-2").then().statusCode(201);
+    UUID all = build("rel-rr-2-build", "rel-rr-2", 8000);
     allocation.pass();
     assertEquals(LeaseState.GRANTED, TargetRows.reload(all).state);
 
-    UUID checkout = build("rr-2-checkout", "rr-2", 0);
+    UUID checkout = build("rel-rr-2-checkout", "rel-rr-2", 0);
     allocation.pass();
     assertEquals(LeaseState.GRANTED, TargetRows.reload(checkout).state);
     assertEquals(target, TargetRows.reload(checkout).targetId);
@@ -252,14 +252,14 @@ class ReleaseLeasesTest {
 
   @Test
   void aReleaseLeaseNamesItsMemoryAndItsVolumeAndNoOtherTypeDoes() {
-    release("dev-qits-release", "rr-3-build", ",\"workKey\":\"rr-3\"")
+    release("dev-qits-release", "rel-rr-3-build", ",\"workKey\":\"rel-rr-3\"")
         .then()
         .statusCode(400);
-    release("dev-qits-release", "rr-3-build", ",\"workKey\":\"rr-3\",\"releaseMemory\":-1")
+    release("dev-qits-release", "rel-rr-3-build", ",\"workKey\":\"rel-rr-3\",\"releaseMemory\":-1")
         .then()
         .statusCode(400);
-    release("dev-qits-release", "rr-3-build", ",\"releaseMemory\":100").then().statusCode(400);
-    release("dev-qits-ci", "rr-3-build", ",\"workKey\":\"rr-3\",\"releaseMemory\":100")
+    release("dev-qits-release", "rel-rr-3-build", ",\"releaseMemory\":100").then().statusCode(400);
+    release("dev-qits-ci", "rel-rr-3-build", ",\"workKey\":\"rel-rr-3\",\"releaseMemory\":100")
         .then()
         .statusCode(403)
         .body("code", equalTo("SLOT_TYPE_NOT_YOURS"));
@@ -273,8 +273,8 @@ class ReleaseLeasesTest {
         .statusCode(400);
     release(
             "dev-qits-release",
-            "rr-3-build",
-            ",\"workKey\":\"rr-3\",\"releaseMemory\":100,\"spec\":{\"image\":"
+            "rel-rr-3-build",
+            ",\"workKey\":\"rel-rr-3\",\"releaseMemory\":100,\"spec\":{\"image\":"
                 + "\"registry.qits.wohlben.eu/qits/workspace:1\"}")
         .then()
         .statusCode(400);
@@ -286,19 +286,19 @@ class ReleaseLeasesTest {
   void aHeldVolumeOutlivesTheLeasesThatMountItAndGoesWhenItsRequestEnds() throws Exception {
     UUID target = connectedLab();
     offer(target, "8000").then().statusCode(200);
-    String name = "qits-system-runner-work-rr-4-" + target.toString().substring(0, 8);
+    String name = "qits-system-runner-work-rel-rr-4-" + target.toString().substring(0, 8);
 
-    hold("rr-4")
+    hold("rel-rr-4")
         .then()
         .statusCode(201)
         .body("ownerApp", equalTo("qits-release"))
-        .body("workKey", equalTo("rr-4"))
+        .body("workKey", equalTo("rel-rr-4"))
         .body("targetId", equalTo(target.toString()))
         .body("volumeName", equalTo(name));
-    hold("rr-4").then().statusCode(200).body("volumeName", equalTo(name));
-    runner.awaitRawEstate(estate -> workVolumesOf(estate).contains("rr-4"));
+    hold("rel-rr-4").then().statusCode(200).body("volumeName", equalTo(name));
+    runner.awaitRawEstate(estate -> workVolumesOf(estate).contains("rel-rr-4"));
 
-    UUID step = build("rr-4-build", "rr-4", 4000);
+    UUID step = build("rel-rr-4-build", "rel-rr-4", 4000);
     allocation.pass();
     assertEquals(target, TargetRows.reload(step).targetId);
     Map<String, Object> estate =
@@ -312,30 +312,30 @@ class ReleaseLeasesTest {
         ((List<Map<String, Object>>) estate.get("leases"))
             .stream().filter(l -> l.get("leaseId").equals(step.toString())).findFirst().orElseThrow();
     assertEquals("RELEASE", entry.get("slotType"));
-    assertEquals("rr-4", entry.get("workVolume"));
+    assertEquals("rel-rr-4", entry.get("workVolume"));
 
     // The lease ends; the volume stays.
     service("dev-qits-release").delete(LEASES + "/" + step).then().statusCode(200);
     runner.inventory(List.of(), List.of(name));
     await(() -> TargetRows.reload(step).state == LeaseState.ENDED, "the lease ENDED");
-    assertTrue(workVolumes.heldOf(target).contains("rr-4"), "the volume outlives its lease");
+    assertTrue(workVolumes.heldOf(target).contains("rel-rr-4"), "the volume outlives its lease");
     admin()
         .get(VOLUMES + "?ownerApp=qits-release")
         .then()
         .statusCode(200)
-        .body("[0].workKey", equalTo("rr-4"))
+        .body("[0].workKey", equalTo("rel-rr-4"))
         .body("[0].purgeRequestedAt", nullValue());
 
     // The request ends: its owner purges the volume, and the runner's next report reaps the row.
-    service("dev-qits-release").delete(VOLUMES + "/rr-4").then().statusCode(202);
+    service("dev-qits-release").delete(VOLUMES + "/rel-rr-4").then().statusCode(202);
     assertEquals(List.of(name), allocation.estateOf(target).purges());
-    assertFalse(allocation.estateOf(target).workVolumes().contains("rr-4"));
-    hold("rr-4").then().statusCode(409).body("code", equalTo("WORK_VOLUME_PURGING"));
+    assertFalse(allocation.estateOf(target).workVolumes().contains("rel-rr-4"));
+    hold("rel-rr-4").then().statusCode(409).body("code", equalTo("WORK_VOLUME_PURGING"));
     runner.inventory(List.of(), List.of());
     await(
         () ->
             QuarkusTransaction.requiringNew()
-                    .call(() -> WorkVolume.findById(new WorkVolume.Key("qits-release", "rr-4")))
+                    .call(() -> WorkVolume.findById(new WorkVolume.Key("qits-release", "rel-rr-4")))
                 == null,
         "the volume's row is reaped");
   }
@@ -343,7 +343,7 @@ class ReleaseLeasesTest {
   @Test
   void aVolumeIsHeldOnlyWhereReleaseMemoryIsOfferedAndOnlyByAReleaseTenant() throws Exception {
     UUID target = connectedLab();
-    hold("rr-5").then().statusCode(409).body("code", equalTo("NO_RELEASE_TARGET"));
+    hold("rel-rr-5").then().statusCode(409).body("code", equalTo("NO_RELEASE_TARGET"));
     service("dev-qits-workspaces")
         .put(VOLUMES + "/ws-5")
         .then()
@@ -351,6 +351,6 @@ class ReleaseLeasesTest {
         .body("code", equalTo("SLOT_TYPE_NOT_YOURS"));
     hold("not a key").then().statusCode(400);
     offer(target, "1000").then().statusCode(200);
-    hold("rr-5").then().statusCode(201).body("targetId", equalTo(target.toString()));
+    hold("rel-rr-5").then().statusCode(201).body("targetId", equalTo(target.toString()));
   }
 }

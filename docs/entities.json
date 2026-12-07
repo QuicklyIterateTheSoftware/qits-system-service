@@ -14,7 +14,13 @@
           "type" : "eu.wohlben.qits.system.targets.api.DockerDoor$Call",
           "kind" : "assembler",
           "via" : null,
-          "site" : "LeaseLogsController.logs(String, Integer, String)"
+          "site" : "LeaseLogPageController.page(String, String)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.api.LeaseLogPageController$LogPage",
+          "kind" : "assembler",
+          "via" : null,
+          "site" : "LeaseLogPageController.page(String, String)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.TargetDockerController$DockerDone",
@@ -107,6 +113,14 @@
           "cardinality" : "single"
         },
         {
+          "operationId" : "leaseLogPage",
+          "method" : "GET",
+          "path" : "/leases/{id}/log-page",
+          "dto" : "eu.wohlben.qits.system.targets.api.LeaseLogPageController$LogPage",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
           "operationId" : "leaseLogs",
           "method" : "GET",
           "path" : "/leases/{id}/logs",
@@ -186,7 +200,13 @@
           "type" : "eu.wohlben.qits.system.targets.api.DockerDoor$Call",
           "kind" : "assembler",
           "via" : null,
-          "site" : "LeaseLogsController.logs(String, Integer, String)"
+          "site" : "LeaseLogPageController.page(String, String)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.api.LeaseLogPageController$LogPage",
+          "kind" : "assembler",
+          "via" : null,
+          "site" : "LeaseLogPageController.page(String, String)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.TargetController$PatchTargetRequest",
@@ -419,6 +439,14 @@
           "method" : "POST",
           "path" : "/targets/{id}/greenlight",
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$Login",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "leaseLogPage",
+          "method" : "GET",
+          "path" : "/leases/{id}/log-page",
+          "dto" : "eu.wohlben.qits.system.targets.api.LeaseLogPageController$LogPage",
           "kind" : "returns",
           "cardinality" : "single"
         },

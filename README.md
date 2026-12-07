@@ -178,8 +178,12 @@ target. A release request holds its volume before any lease (`PUT /work-volumes/
 row is made on the available target with the most free release MB, the estate's `workVolumes` names
 it so the runner makes it, it outlives every lease that mounts it, and the owner's purge removes it.
 An offer above the memory less the reserve is 400 `RELEASE_MEMORY_EXCEEDS_MEMORY`. Offer release
-memory only on a target whose runner runs RELEASE leases (qits-3372): the pinned protocol jar has no
-RELEASE, so `TargetFrames` spells it into the estate by hand, and an older runner refuses that frame.
+memory only on a target whose runner runs RELEASE leases (qits-3372): an older runner refuses an
+estate that names RELEASE. The work key of a RELEASE lease and of a held volume starts with `rel-`
+(`rel-<request>`, 400 `NOT_A_RELEASE_WORK_KEY` otherwise, qits-3408), and the ack names the release
+step images' prefix (`slot-images.release`). An exited step's lease, its end and its
+`TargetLeaseChanged` carry `exitCode` and `oomKilled`, so a step that failed reads apart from one the
+OOM killer stopped.
 
 A reservation holds slots for one type. It is not a limit: a type may use more than its reservation
 while shared (unreserved) slots are free, so `ci 3/1` is valid when 2 shared slots were free.
@@ -397,6 +401,8 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     GET    /system/api/targets/{id}/docker/volumes[/{name}]          volume ls / inspect (with Size)
     GET    /system/api/targets/{id}/docker/audit?limit=100           target_audit rows, newest first
     GET    /system/api/leases/{id}/logs?tail=&since=                 a lease's own container log
+    GET    /system/api/leases/{id}/log-page?after=                   leaseLogPage: a RELEASE step's log,
+                                                     one page of at most 1 MiB; its owner, operators
     WS     /system/targets/socket                    qits:target-runner; sub is target.client_id
 
 - **The owner of a lease is the caller**: its bearer's client id without `<environment>-`, checked
@@ -501,6 +507,12 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   `(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE_KEY|AUTH)` (`control/DockerRedaction`);
   a log and an exec's output are redacted by the runner. `GET /leases/{id}/logs` finds the lease's
   target, lists its containers and takes the one labelled `qits.system.runner.lease=<id>`.
+  `GET /leases/{id}/log-page?after=` (qits-3408) finds the container the same way and asks the
+  runner's `LOG_PAGE` (`docker logs --timestamps --since <after>`); it answers `{leaseId, text,
+  truncated, next}`: the lines after `after` (the ones at or before it dropped), whether more is there
+  now, and the `after` of the next page. The owner of a RELEASE lease reads it (another
+  application's lease is a 404) and an operator any; a lease of another type is 409
+  `NOT_A_RELEASE_LEASE`.
   **Every call is one `target_audit` row written before the answer** — `DOCKER_<OP>`, the container
   or volume, `args {tail, since, argv, timeoutSeconds}`, outcome `OK | NOT_FOUND | REFUSED | FAILED |
   TIMEOUT | NOT_CONNECTED | BAD_REQUEST` (an unknown target is NOT_FOUND with no target id); reading
@@ -522,7 +534,8 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   lease's counters and peak never move down and a missing value keeps the stored one, so an EXITED
   lease keeps its last sample; an old-shaped inventory changes none of them.
 - **Events**: `TargetLeaseChanged` on every state change, and when a lease's `oomKills` rose (with
-  `oomKills`, `oomScope`; a sample without a kill publishes nothing); `TargetOomKilled` when a
+  `oomKills`, `oomScope`, and docker's `oomKilled` once reported, qits-3408; a sample without a kill
+  publishes nothing); `TargetOomKilled` when a
   target's node counter (`nodeOomKills`, else `kernelOomKills`) rose — `delta`, and the `projectIds`
   of the leases occupying it then, each the project's slug (qits-2956; its id when the slug cannot be
   had); a first value is the baseline and a drop (a reboot) the new one;

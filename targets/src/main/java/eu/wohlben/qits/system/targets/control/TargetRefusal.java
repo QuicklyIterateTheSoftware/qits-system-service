@@ -40,6 +40,15 @@ public class TargetRefusal extends SystemException {
 
   /** A patch whose release memory is above the target's memory (qits-3371, 400). */
   public static final String RELEASE_MEMORY_EXCEEDS_MEMORY = "RELEASE_MEMORY_EXCEEDS_MEMORY";
+
+  /**
+   * A RELEASE lease or a held work volume whose work key does not start with {@code rel-}
+   * (qits-3408, 400): the runner names a release request's volume {@code rel-<request>}.
+   */
+  public static final String NOT_A_RELEASE_WORK_KEY = "NOT_A_RELEASE_WORK_KEY";
+
+  /** A step log page asked of a lease that is not RELEASE (qits-3408, 409). */
+  public static final String NOT_A_RELEASE_LEASE = "NOT_A_RELEASE_LEASE";
   /** A refresh of a lease that is not RUNNING (qits-2091): only a running container is recreated. */
   public static final String LEASE_NOT_RUNNING = "LEASE_NOT_RUNNING";
   public static final String TARGET_NAME_TAKEN = "TARGET_NAME_TAKEN";
