@@ -1445,6 +1445,8 @@ public class ProviderStates {
                       + volumeRoot + "\",\"Name\":\"" + LEASE_VOLUME + "\",\"Options\":null,"
                       + "\"Scope\":\"local\"}")
               : notFound(request, "volume", name);
+      // qits-3372's paged log read: no API of this service asks for it yet.
+      case LOG_PAGE -> notFound(request, "container", name);
     };
   }
 
