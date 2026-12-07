@@ -200,7 +200,10 @@ RUN mkdir -p /work/config && chown 1001:root /work/config && chmod 775 /work/con
 # NO MOUNT POINT FOR DATA. This service stores nothing: every answer is read live and every terminal
 # dies with the process.
 
-EXPOSE 8080
+# 8080: plain HTTP, where the edge proxies and the deployer probes health. 443: TLS with the
+# platform certificate, once the deployer hands it over (tls: wildcard, qits-3260). uid 1001 may
+# bind 443: Docker sets net.ipv4.ip_unprivileged_port_start=0 in the container.
+EXPOSE 8080 443
 USER 1001
 
 # Everything this service serves hangs off /system — the API and the terminal socket at
