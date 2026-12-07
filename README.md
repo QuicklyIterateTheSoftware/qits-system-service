@@ -299,6 +299,12 @@ projectsUrl, registryUrl, mirrorUrl}`, `registryUrl` `https://registry.qits.<dom
 and `mirrorUrl` are left out while artifacts is off, so a git-only object keeps its spelling. An
 artifacts-only target is `{git: false, artifacts: true, …}`. A moved option re-acks the serving runner,
 logged with who set it. The target's `artifactsMirror` says whether it is on.
+With artifacts on, the object also carries `goModulePrefix` (qits-3357): `qits.<domain>`, the
+platform's Go module prefix, the value qits-artifacts holds as
+`qits.artifacts.go.internal-module-prefix`. qits-system has no setting of its own for it and
+composes it in `TargetAddresses` from the same domain as the addresses. The runner passes it to the
+mirror, which then answers hosted Go lookups for any other module itself, without asking the
+platform. A runner before it ignores the key.
 
 **A node mirror can cache container images too** (qits-3005). The patch's `imageMirror: true` has the
 same mirror container keep a pull-through cache of qits-artifacts' registry and qits-mirror's image

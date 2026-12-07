@@ -268,7 +268,8 @@ class TargetRunnerSocketTest {
               "https://projects.qits.wohlben.eu",
               "https://registry.qits.wohlben.eu",
               "https://mirror.qits.wohlben.eu",
-              null),
+              null,
+              "qits.wohlben.eu"),
           on);
       given()
           .header("Authorization", operator)
