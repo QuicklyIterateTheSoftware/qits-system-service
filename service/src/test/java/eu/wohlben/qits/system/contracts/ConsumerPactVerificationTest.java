@@ -96,8 +96,9 @@ class ConsumerPactVerificationTest {
    */
   static final List<KnownWrong> KNOWN_WRONG =
       List.of(
-          // qits-workspaces-goservice 2026.1207.165027 asks for an empty detail on a lease it ends
-          // with a reason. This provider answers the reason as the detail. The consumer fixed its
+          // qits-workspaces-goservice 2026.1207.165027 and 2026.1207.141742 (the pact of the rollback
+          // target 2026.1207.162006) ask for an empty detail on a lease ended with a
+          // reason. This provider answers the reason as the detail. The consumer fixed its
           // pact in 2026.1207.175525 (qits-3341), which is released but held from deployment for
           // the host swap of epic qits-3328. Remove both entries once that version is pinned.
           new KnownWrong(
@@ -109,6 +110,18 @@ class ConsumerPactVerificationTest {
           new KnownWrong(
               "qits-workspaces-goservice",
               "2026.1207.165027",
+              "stopWorkspaceContainer: endLease",
+              "the pact asks for a null detail, but the sent reason is answered as the detail;"
+                  + " fixed by the consumer in 2026.1207.175525"),
+          new KnownWrong(
+              "qits-workspaces-goservice",
+              "2026.1207.141742",
+              "deleteWorkspaceContainer: endLease",
+              "the pact asks for a null detail, but the sent reason is answered as the detail;"
+                  + " fixed by the consumer in 2026.1207.175525"),
+          new KnownWrong(
+              "qits-workspaces-goservice",
+              "2026.1207.141742",
               "stopWorkspaceContainer: endLease",
               "the pact asks for a null detail, but the sent reason is answered as the detail;"
                   + " fixed by the consumer in 2026.1207.175525"));
