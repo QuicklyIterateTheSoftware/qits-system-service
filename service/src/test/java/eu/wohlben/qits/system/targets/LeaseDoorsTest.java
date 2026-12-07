@@ -191,6 +191,24 @@ class LeaseDoorsTest {
   }
 
   /**
+   * qits-3361: the Go workspaces service is a WORKSPACE tenant of its own. Its leases carry its own
+   * owner, not qits-workspaces', and any other type is not its to lease.
+   */
+  @Test
+  void theGoWorkspacesServiceLeasesWorkspaceSlotsUnderItsOwnName() {
+    lease("dev-qits-workspaces-goservice", "WORKSPACE", "17", WORKSPACE_IMAGE, "")
+        .then()
+        .statusCode(201)
+        .body("state", equalTo("QUEUED"))
+        .body("ownerApp", equalTo("qits-workspaces-goservice"))
+        .body("slotType", equalTo("WORKSPACE"));
+    lease("dev-qits-workspaces-goservice", "CI", "run-1", CI_IMAGE, "")
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("SLOT_TYPE_NOT_YOURS"));
+  }
+
+  /**
    * AGENT (qits-2519) is qits-agents' and no other tenant's: the desk's owner, the other tenants and a
    * stranger asking for one are refused, and qits-agents is granted its lease with the work key
    * {@code agent-<agentId>} — while asking for any other type is not its to do.
