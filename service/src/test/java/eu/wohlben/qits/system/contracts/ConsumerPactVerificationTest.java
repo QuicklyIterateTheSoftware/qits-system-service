@@ -94,7 +94,24 @@ class ConsumerPactVerificationTest {
    * when every consumer version the gate verifies holds; an entry stays only while its version is
    * pinned, deployed or a rollback target of its consumer.
    */
-  static final List<KnownWrong> KNOWN_WRONG = List.of();
+  static final List<KnownWrong> KNOWN_WRONG =
+      List.of(
+          // qits-workspaces-goservice 2026.1207.165027 asks for an empty detail on a lease it ends
+          // with a reason. This provider answers the reason as the detail. The consumer fixed its
+          // pact in 2026.1207.175525 (qits-3341), which is released but held from deployment for
+          // the host swap of epic qits-3328. Remove both entries once that version is pinned.
+          new KnownWrong(
+              "qits-workspaces-goservice",
+              "2026.1207.165027",
+              "deleteWorkspaceContainer: endLease",
+              "the pact asks for a null detail, but the sent reason is answered as the detail;"
+                  + " fixed by the consumer in 2026.1207.175525"),
+          new KnownWrong(
+              "qits-workspaces-goservice",
+              "2026.1207.165027",
+              "stopWorkspaceContainer: endLease",
+              "the pact asks for a null detail, but the sent reason is answered as the detail;"
+                  + " fixed by the consumer in 2026.1207.175525"));
 
   @jakarta.inject.Inject eu.wohlben.qits.system.targets.ContractBearers bearers;
 
