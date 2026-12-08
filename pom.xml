@@ -168,7 +168,6 @@
         <qits.landing-app-pacts-qits-system-service.version>2026.1207.25702</qits.landing-app-pacts-qits-system-service.version>
         <qits.maintenance-service-pacts-qits-system-service.version>2026.1124.31628</qits.maintenance-service-pacts-qits-system-service.version>
         <qits.projects-service-pacts-qits-system-service.version>2026.1207.35144</qits.projects-service-pacts-qits-system-service.version>
-        <qits.workspaces-service-pacts-qits-system-service.version>2026.1115.230904</qits.workspaces-service-pacts-qits-system-service.version>
         <qits.bootstrap-cli-pacts-qits-system-service.version>2026.1205.160033</qits.bootstrap-cli-pacts-qits-system-service.version>
         <qits.network-access-service-pacts-qits-system-service.version>2026.1110.181120</qits.network-access-service-pacts-qits-system-service.version>
         <qits.agents-service-pacts-qits-system-service.version>2026.1207.152427</qits.agents-service-pacts-qits-system-service.version>
@@ -399,13 +398,6 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>qits-projects-service-pacts-qits-system-service</artifactId>
                 <version>${qits.projects-service-pacts-qits-system-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>${project.groupId}</groupId>
-                <artifactId>qits-workspaces-service-pacts-qits-system-service</artifactId>
-                <version>${qits.workspaces-service-pacts-qits-system-service.version}</version>
             </dependency>
             <dependency>
                 <!-- Test scope at every declaration site: a consumer's pact, verified by

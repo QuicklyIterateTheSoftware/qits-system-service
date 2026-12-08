@@ -203,7 +203,7 @@ class ReleaseStepsTest {
 
   @Test
   void anotherTypesWorkKeyNeedsNoRelPrefix() {
-    as("dev-qits-workspaces", "qits:system")
+    as("dev-qits-workspaces-goservice", "qits:system")
         .contentType("application/json")
         .body(
             "{\"slotType\":\"WORKSPACE\",\"ownerRef\":\"9\",\"workKey\":\"ws-9\",\"spec\":{\"image\":"
@@ -383,9 +383,9 @@ class ReleaseStepsTest {
   @Test
   void aLeaseThatIsNotReleaseHasNoStepLogPage() throws Exception {
     UUID lease = UUID.randomUUID();
-    TargetRows.lease(lease, SlotType.WORKSPACE, "qits-workspaces", "9", LeaseState.RUNNING, target);
+    TargetRows.lease(lease, SlotType.WORKSPACE, "qits-workspaces-goservice", "9", LeaseState.RUNNING, target);
     connect();
-    as("dev-qits-workspaces", "qits:system")
+    as("dev-qits-workspaces-goservice", "qits:system")
         .get(LEASES + "/" + lease + "/log-page")
         .then()
         .statusCode(409)

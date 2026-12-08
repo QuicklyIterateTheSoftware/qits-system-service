@@ -344,7 +344,7 @@ class ReleaseLeasesTest {
   void aVolumeIsHeldOnlyWhereReleaseMemoryIsOfferedAndOnlyByAReleaseTenant() throws Exception {
     UUID target = connectedLab();
     hold("rel-rr-5").then().statusCode(409).body("code", equalTo("NO_RELEASE_TARGET"));
-    service("dev-qits-workspaces")
+    service("dev-qits-workspaces-goservice")
         .put(VOLUMES + "/ws-5")
         .then()
         .statusCode(403)

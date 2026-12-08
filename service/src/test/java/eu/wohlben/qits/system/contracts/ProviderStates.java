@@ -569,8 +569,8 @@ public class ProviderStates {
 
   static final Tenant WORKSPACES =
       new Tenant(
-          "qits-workspaces",
-          "dev-qits-workspaces",
+          "qits-workspaces-goservice",
+          "dev-qits-workspaces-goservice",
           WORKSPACES_BEARER,
           SlotType.WORKSPACE,
           WORKSPACE_IMAGE,
@@ -1162,7 +1162,7 @@ public class ProviderStates {
     TargetRows.lease(
         UUID.fromString(LEASE_ID),
         SlotType.WORKSPACE,
-        "qits-workspaces",
+        "qits-workspaces-goservice",
         "17",
         LeaseState.ENDED,
         target);
@@ -1172,14 +1172,14 @@ public class ProviderStates {
               Lease lease = Lease.findById(UUID.fromString(LEASE_ID));
               lease.workKey = "ws-17";
               WorkVolume volume = new WorkVolume();
-              volume.ownerApp = "qits-workspaces";
+              volume.ownerApp = "qits-workspaces-goservice";
               volume.workKey = "ws-17";
               volume.targetId = target;
               volume.volumeName = "qits-system-runner-work-ws-17-00000000";
               volume.createdAt = TargetRows.T0;
               volume.persist();
             });
-    bearers.grant(WORKSPACES_BEARER, "dev-qits-workspaces", "qits:system");
+    bearers.grant(WORKSPACES_BEARER, "dev-qits-workspaces-goservice", "qits:system");
     return new Setup(Map.of("authorization", WORKSPACES_BEARER, "workKey", "ws-17"));
   }
 

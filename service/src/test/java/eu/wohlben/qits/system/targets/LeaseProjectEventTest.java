@@ -54,7 +54,7 @@ class LeaseProjectEventTest {
 
   @Test
   void aWorkspaceLeaseOfAProjectNamesItsSlug() throws InterruptedException {
-    String id = leaseOf("dev-qits-workspaces", "WORKSPACE", "385", LeaseDoorsTest.WORKSPACE_IMAGE,
+    String id = leaseOf("dev-qits-workspaces-goservice", "WORKSPACE", "385", LeaseDoorsTest.WORKSPACE_IMAGE,
         ",\"projectId\":\"" + PROJECT + "\"");
 
     TargetLeaseChanged event = queued(id);

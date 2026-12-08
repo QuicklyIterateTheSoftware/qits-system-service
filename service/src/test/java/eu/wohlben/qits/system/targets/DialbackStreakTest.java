@@ -141,8 +141,8 @@ class DialbackStreakTest {
     end(running("run-1"), "never-dialled-back");
 
     UUID workspace = UUID.randomUUID();
-    TargetRows.lease(workspace, SlotType.WORKSPACE, "qits-workspaces", "ws-1", LeaseState.RUNNING, target);
-    LeaseDoorsTest.service("dev-qits-workspaces").delete(API + "/" + workspace).then().statusCode(200);
+    TargetRows.lease(workspace, SlotType.WORKSPACE, "qits-workspaces-goservice", "ws-1", LeaseState.RUNNING, target);
+    LeaseDoorsTest.service("dev-qits-workspaces-goservice").delete(API + "/" + workspace).then().statusCode(200);
 
     UUID granted = UUID.randomUUID();
     TargetRows.lease(granted, SlotType.CI, "qits-ci", "run-2", LeaseState.GRANTED, target);
@@ -228,7 +228,7 @@ class DialbackStreakTest {
   @Test
   void aStartFailureOfAnotherSlotTypeLeavesTheCountAlone() {
     UUID workspace = UUID.randomUUID();
-    TargetRows.lease(workspace, SlotType.WORKSPACE, "qits-workspaces", "ws-1", LeaseState.GRANTED, target);
+    TargetRows.lease(workspace, SlotType.WORKSPACE, "qits-workspaces-goservice", "ws-1", LeaseState.GRANTED, target);
     failedToStart(workspace);
     assertEquals(0, TargetRows.reloadTarget(target).dialbackFailures);
   }

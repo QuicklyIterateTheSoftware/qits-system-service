@@ -89,7 +89,7 @@ class TargetLeaseResolversTest {
   @Test
   void everyReportsResolversLandOnTheRunningLeaseAndPublishNothing() throws Exception {
     UUID id = UUID.randomUUID();
-    TargetRows.lease(id, SlotType.WORKSPACE, "qits-workspaces", "17", LeaseState.RUNNING, target);
+    TargetRows.lease(id, SlotType.WORKSPACE, "qits-workspaces-goservice", "17", LeaseState.RUNNING, target);
     try (FakeTargetRunner runner = servingRunner()) {
       runner.inventory(List.of(running(id, List.of("1.1.1.1"), true)), List.of());
       until(
@@ -122,10 +122,10 @@ class TargetLeaseResolversTest {
   @Test
   void aRefreshPushesAnEstateCarryingTheNewGeneration() throws Exception {
     UUID id = UUID.randomUUID();
-    TargetRows.lease(id, SlotType.WORKSPACE, "qits-workspaces", "17", LeaseState.RUNNING, target);
+    TargetRows.lease(id, SlotType.WORKSPACE, "qits-workspaces-goservice", "17", LeaseState.RUNNING, target);
     try (FakeTargetRunner runner = servingRunner()) {
       given()
-          .header("Authorization", ContractBearers.bearer("dev-qits-workspaces", "qits:system"))
+          .header("Authorization", ContractBearers.bearer("dev-qits-workspaces-goservice", "qits:system"))
           .post("/system/api/leases/" + id + "/refresh")
           .then()
           .statusCode(200)

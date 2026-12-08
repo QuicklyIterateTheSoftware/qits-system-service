@@ -528,7 +528,7 @@ class TargetRunnerSocketTest {
   void theSignInGateHoldsAnAgentLeaseUntilALoginStateSaysPresent() throws Exception {
     try (FakeTargetRunner runner = greetedRunner()) {
       String workspace =
-          LeaseDoorsTest.lease("dev-qits-workspaces", "WORKSPACE", "17", WORKSPACE_IMAGE, ",\"workKey\":\"ws-17\"")
+          LeaseDoorsTest.lease("dev-qits-workspaces-goservice", "WORKSPACE", "17", WORKSPACE_IMAGE, ",\"workKey\":\"ws-17\"")
               .then()
               .statusCode(201)
               .extract()
@@ -590,23 +590,23 @@ class TargetRunnerSocketTest {
       assertEquals(desk, SystemRunnerAck.of(runner.await(Ack.class, a -> desk.equals(SystemRunnerAck.of(a).probeImage()))).probeImage());
 
       String older = "registry.qits.wohlben.eu/qits/workspace:2026.8";
-      LeaseDoorsTest.lease("dev-qits-workspaces", "WORKSPACE", "w1", older, "").then().statusCode(201);
+      LeaseDoorsTest.lease("dev-qits-workspaces-goservice", "WORKSPACE", "w1", older, "").then().statusCode(201);
       runner.await(Ack.class, a -> older.equals(SystemRunnerAck.of(a).probeImage()));
 
       String newer = "registry.qits.wohlben.eu/qits/workspace:2026.9";
-      LeaseDoorsTest.lease("dev-qits-workspaces", "WORKSPACE", "w2", newer, "").then().statusCode(201);
+      LeaseDoorsTest.lease("dev-qits-workspaces-goservice", "WORKSPACE", "w2", newer, "").then().statusCode(201);
       runner.await(Ack.class, a -> newer.equals(SystemRunnerAck.of(a).probeImage()));
 
       // A newer DESK lease does not outrank a WORKSPACE one.
       LeaseDoorsTest.lease("dev-qits-projects", "DESK", "d2", desk + "1", "").then().statusCode(201);
       String w2 =
-          LeaseDoorsTest.service("dev-qits-workspaces")
+          LeaseDoorsTest.service("dev-qits-workspaces-goservice")
               .get("/system/api/leases?slotType=WORKSPACE")
               .then()
               .extract()
               .path("find { it.ownerRef == 'w2' }.id");
       // Ending the newest WORKSPACE lease falls back to the next newest one.
-      LeaseDoorsTest.service("dev-qits-workspaces").delete("/system/api/leases/" + w2).then().statusCode(200);
+      LeaseDoorsTest.service("dev-qits-workspaces-goservice").delete("/system/api/leases/" + w2).then().statusCode(200);
       runner.await(Ack.class, a -> older.equals(SystemRunnerAck.of(a).probeImage()));
     }
   }

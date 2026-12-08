@@ -160,7 +160,7 @@ class LeaseDoorsTest {
         .statusCode(201)
         .body("builds", equalTo(false));
     String workspace =
-        lease("dev-qits-workspaces", "WORKSPACE", "17", WORKSPACE_IMAGE, ",\"builds\":true")
+        lease("dev-qits-workspaces-goservice", "WORKSPACE", "17", WORKSPACE_IMAGE, ",\"builds\":true")
             .then()
             .statusCode(201)
             .body("builds", equalTo(false))
@@ -188,10 +188,15 @@ class LeaseDoorsTest {
         .then()
         .statusCode(403)
         .body("code", equalTo("NOT_A_TENANT"));
-    lease("dev-qits-workspaces", "WORKSPACE", "17", WORKSPACE_IMAGE, ",\"ownerApp\":\"qits-ci\"")
+    // qits-3336: the retired Java workspaces service is no tenant any more.
+    lease("dev-qits-workspaces", "WORKSPACE", "17", WORKSPACE_IMAGE, "")
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("NOT_A_TENANT"));
+    lease("dev-qits-workspaces-goservice", "WORKSPACE", "17", WORKSPACE_IMAGE, ",\"ownerApp\":\"qits-ci\"")
         .then()
         .statusCode(201)
-        .body("ownerApp", equalTo("qits-workspaces"));
+        .body("ownerApp", equalTo("qits-workspaces-goservice"));
   }
 
   /**
@@ -219,7 +224,7 @@ class LeaseDoorsTest {
    */
   @Test
   void anAgentLeaseIsQitsAgentsAloneToAskFor() {
-    for (String other : new String[] {"dev-qits-projects", "dev-qits-workspaces", "dev-qits-ci"}) {
+    for (String other : new String[] {"dev-qits-projects", "dev-qits-workspaces-goservice", "dev-qits-ci"}) {
       lease(other, "AGENT", "a-1", AGENT_IMAGE, "")
           .then()
           .statusCode(403)
@@ -264,7 +269,7 @@ class LeaseDoorsTest {
   @Test
   void aPolicyOwnedEnvKeyOrRootIsRefused() {
     for (String key : new String[] {"HOME", "CLAUDE_CONFIG_DIR", "BUILDKIT_HOST"}) {
-      service("dev-qits-workspaces")
+      service("dev-qits-workspaces-goservice")
           .contentType("application/json")
           .body(
               "{\"slotType\":\"WORKSPACE\",\"ownerRef\":\"w\",\"spec\":{\"image\":\""
@@ -277,7 +282,7 @@ class LeaseDoorsTest {
           .statusCode(400)
           .body("code", equalTo("ENV_KEY_NOT_ALLOWED"));
     }
-    service("dev-qits-workspaces")
+    service("dev-qits-workspaces-goservice")
         .contentType("application/json")
         .body(
             "{\"slotType\":\"WORKSPACE\",\"ownerRef\":\"w\",\"spec\":{\"image\":\""
@@ -292,7 +297,7 @@ class LeaseDoorsTest {
   void aServiceReadsItsOwnLeasesAndAnAdministratorReadsAll() {
     lease("dev-qits-ci", "CI", "run-1", CI_IMAGE, "").then().statusCode(201);
     String workspace =
-        lease("dev-qits-workspaces", "WORKSPACE", "17", WORKSPACE_IMAGE, "").path("id");
+        lease("dev-qits-workspaces-goservice", "WORKSPACE", "17", WORKSPACE_IMAGE, "").path("id");
     service("dev-qits-ci").get(API).then().statusCode(200).body("$", hasSize(1)).body("[0].ownerRef", equalTo("run-1"));
     service("dev-qits-ci").get(API + "/" + workspace).then().statusCode(404);
     given()
@@ -318,7 +323,7 @@ class LeaseDoorsTest {
   void aDeskAdministratorListsEveryLease() {
     lease("dev-qits-ci", "CI", "run-1", CI_IMAGE, "").then().statusCode(201);
     String workspace =
-        lease("dev-qits-workspaces", "WORKSPACE", "17", WORKSPACE_IMAGE, "").path("id");
+        lease("dev-qits-workspaces-goservice", "WORKSPACE", "17", WORKSPACE_IMAGE, "").path("id");
     given()
         .header("Authorization", ContractBearers.bearer("delivery-desk-admin", "qits:desk-admin"))
         .get(API)
@@ -343,7 +348,7 @@ class LeaseDoorsTest {
             + secret
             + "\"},\"user\":\"1001\",\"limits\":{\"memory\":\"2g\"}}";
     Response created =
-        service("dev-qits-workspaces")
+        service("dev-qits-workspaces-goservice")
             .contentType("application/json")
             .body("{\"slotType\":\"WORKSPACE\",\"ownerRef\":\"17\",\"spec\":" + spec + "}")
             .post(API);
@@ -355,7 +360,7 @@ class LeaseDoorsTest {
 
     RequestSpecification agent =
         given().header("Authorization", ContractBearers.bearer("dyn-agent", "qits:agent"));
-    RequestSpecification owner = service("dev-qits-workspaces");
+    RequestSpecification owner = service("dev-qits-workspaces-goservice");
     for (RequestSpecification caller : new RequestSpecification[] {agent, owner}) {
       Response list = given().spec(caller).get(API);
       list.then()
@@ -380,7 +385,7 @@ class LeaseDoorsTest {
         "the stored spec keeps the real value");
 
     Response replaced =
-        service("dev-qits-workspaces")
+        service("dev-qits-workspaces-goservice")
             .contentType("application/json")
             .body("{\"spec\":" + spec + "}")
             .put(API + "/" + id + "/spec");
@@ -395,7 +400,7 @@ class LeaseDoorsTest {
   @Test
   void endingAQueuedLeaseEndsItAtOnceAndFreesItsRef() {
     String id = lease("dev-qits-ci", "CI", "run-1", CI_IMAGE, "").path("id");
-    service("dev-qits-workspaces").delete(API + "/" + id).then().statusCode(403).body("code", equalTo("NOT_YOUR_LEASE"));
+    service("dev-qits-workspaces-goservice").delete(API + "/" + id).then().statusCode(403).body("code", equalTo("NOT_YOUR_LEASE"));
     service("dev-qits-ci").delete(API + "/" + id).then().statusCode(200).body("state", equalTo("ENDED"));
     lease("dev-qits-ci", "CI", "run-1", CI_IMAGE, "").then().statusCode(201);
   }
@@ -431,7 +436,7 @@ class LeaseDoorsTest {
         "an ENDED lease leaves the estate, so a runner that comes back removes its container");
 
     UUID granted = UUID.randomUUID();
-    TargetRows.lease(granted, SlotType.WORKSPACE, "qits-workspaces", "17", LeaseState.GRANTED, target);
+    TargetRows.lease(granted, SlotType.WORKSPACE, "qits-workspaces-goservice", "17", LeaseState.GRANTED, target);
     operator("an-operator", "qits:admin")
         .delete(API + "/" + granted + "?reason=the node is gone")
         .then()
@@ -475,7 +480,7 @@ class LeaseDoorsTest {
     UUID target = UUID.randomUUID();
     TargetRows.target(target, "lab", 4, "client-lab", false);
     UUID id = UUID.randomUUID();
-    TargetRows.ending(id, SlotType.WORKSPACE, "qits-workspaces", "17", target, TargetRows.T0);
+    TargetRows.ending(id, SlotType.WORKSPACE, "qits-workspaces-goservice", "17", target, TargetRows.T0);
     operator("an-operator", "qits:admin-agent")
         .delete(API + "/" + id + "?reason=stuck since monday")
         .then()
@@ -523,7 +528,7 @@ class LeaseDoorsTest {
     connectedLab(target);
     UUID id = UUID.randomUUID();
     TargetRows.lease(id, SlotType.CI, "qits-ci", "run-9", LeaseState.RUNNING, target);
-    service("dev-qits-workspaces")
+    service("dev-qits-workspaces-goservice")
         .delete(API + "/" + id + "?reason=mine now")
         .then()
         .statusCode(403)
@@ -531,7 +536,7 @@ class LeaseDoorsTest {
     assertEquals(LeaseState.RUNNING, TargetRows.reload(id).state);
     assertTrue(TargetRows.audit(id).isEmpty(), "an owner's door writes no audit row");
     operator("dyn-agent", "qits:agent").delete(API + "/" + id).then().statusCode(403);
-    operator("dev-qits-workspaces", "qits:system,qits:admin")
+    operator("dev-qits-workspaces-goservice", "qits:system,qits:admin")
         .delete(API + "/" + id)
         .then()
         .statusCode(200)
@@ -560,9 +565,9 @@ class LeaseDoorsTest {
     UUID target = UUID.randomUUID();
     TargetRows.target(target, "lab", 4, "client-lab", false);
     UUID id = UUID.randomUUID();
-    TargetRows.lease(id, SlotType.WORKSPACE, "qits-workspaces", "17", LeaseState.RUNNING, target);
+    TargetRows.lease(id, SlotType.WORKSPACE, "qits-workspaces-goservice", "17", LeaseState.RUNNING, target);
     assertEquals(0L, allocation.estateOf(target).leases().get(0).generation());
-    service("dev-qits-workspaces")
+    service("dev-qits-workspaces-goservice")
         .post(API + "/" + id + "/refresh")
         .then()
         .statusCode(200)
@@ -571,7 +576,7 @@ class LeaseDoorsTest {
         .body("generation", equalTo(1))
         .body("resolvers", hasSize(0))
         .body("resolversStale", equalTo(false));
-    service("dev-qits-workspaces")
+    service("dev-qits-workspaces-goservice")
         .post(API + "/" + id + "/refresh")
         .then()
         .statusCode(200)
@@ -611,7 +616,7 @@ class LeaseDoorsTest {
     TargetRows.target(target, "lab", 4, "client-lab", false);
     UUID id = UUID.randomUUID();
     TargetRows.lease(id, SlotType.CI, "qits-ci", "run-9", LeaseState.RUNNING, target);
-    service("dev-qits-workspaces")
+    service("dev-qits-workspaces-goservice")
         .post(API + "/" + id + "/refresh")
         .then()
         .statusCode(403)
@@ -681,12 +686,12 @@ class LeaseDoorsTest {
   void aWorkVolumeIsPurgedOnlyOnceNoLiveLeaseUsesIt() {
     UUID target = UUID.randomUUID();
     TargetRows.target(target, "lab", 4, "client-lab", false);
-    service("dev-qits-workspaces").delete("/system/api/work-volumes/ws-17").then().statusCode(404);
+    service("dev-qits-workspaces-goservice").delete("/system/api/work-volumes/ws-17").then().statusCode(404);
     QuarkusTransaction.requiringNew()
         .run(
             () -> {
               WorkVolume volume = new WorkVolume();
-              volume.ownerApp = "qits-workspaces";
+              volume.ownerApp = "qits-workspaces-goservice";
               volume.workKey = "ws-17";
               volume.targetId = target;
               volume.volumeName = "qits-system-runner-work-ws-17-" + target.toString().substring(0, 8);
@@ -694,10 +699,10 @@ class LeaseDoorsTest {
               volume.persist();
             });
     UUID live = UUID.randomUUID();
-    TargetRows.lease(live, SlotType.WORKSPACE, "qits-workspaces", "17", LeaseState.RUNNING, target);
+    TargetRows.lease(live, SlotType.WORKSPACE, "qits-workspaces-goservice", "17", LeaseState.RUNNING, target);
     QuarkusTransaction.requiringNew()
         .run(() -> eu.wohlben.qits.system.targets.entity.Lease.<eu.wohlben.qits.system.targets.entity.Lease>findById(live).workKey = "ws-17");
-    service("dev-qits-workspaces")
+    service("dev-qits-workspaces-goservice")
         .delete("/system/api/work-volumes/ws-17")
         .then()
         .statusCode(409)
@@ -705,7 +710,7 @@ class LeaseDoorsTest {
     service("dev-qits-ci").delete("/system/api/work-volumes/ws-17").then().statusCode(404);
     QuarkusTransaction.requiringNew()
         .run(() -> eu.wohlben.qits.system.targets.entity.Lease.<eu.wohlben.qits.system.targets.entity.Lease>findById(live).state = LeaseState.ENDED);
-    service("dev-qits-workspaces")
+    service("dev-qits-workspaces-goservice")
         .delete("/system/api/work-volumes/ws-17")
         .then()
         .statusCode(202)
@@ -756,9 +761,9 @@ class LeaseDoorsTest {
   void aQueuedLeaseNoLongerHoldsItsWorkVolumeAndWaitsForThePurge() {
     UUID target = UUID.randomUUID();
     TargetRows.target(target, "lab", 4, "client-lab", false);
-    String name = volume(target, "qits-workspaces", "ws-17");
-    UUID queued = leaseOf(SlotType.WORKSPACE, "qits-workspaces", "ws-17", LeaseState.QUEUED, target);
-    service("dev-qits-workspaces")
+    String name = volume(target, "qits-workspaces-goservice", "ws-17");
+    UUID queued = leaseOf(SlotType.WORKSPACE, "qits-workspaces-goservice", "ws-17", LeaseState.QUEUED, target);
+    service("dev-qits-workspaces-goservice")
         .delete(VOLUMES + "/ws-17")
         .then()
         .statusCode(202)
@@ -776,7 +781,7 @@ class LeaseDoorsTest {
     assertEquals(1, workVolumes.onVolumes(target, List.of()));
     assertNull(
         QuarkusTransaction.requiringNew()
-            .call(() -> WorkVolume.findById(new WorkVolume.Key("qits-workspaces", "ws-17"))));
+            .call(() -> WorkVolume.findById(new WorkVolume.Key("qits-workspaces-goservice", "ws-17"))));
     allocation.pass();
     assertFalse(
         "its work volume is being purged".equals(TargetRows.reload(queued).detail),
@@ -787,7 +792,7 @@ class LeaseDoorsTest {
   void aPlacedLeaseOfAnyLiveStateStillHoldsItsWorkVolume() {
     UUID target = UUID.randomUUID();
     TargetRows.target(target, "lab", 4, "client-lab", false);
-    volume(target, "qits-workspaces", "ws-17");
+    volume(target, "qits-workspaces-goservice", "ws-17");
     for (LeaseState state :
         List.of(
             LeaseState.GRANTED,
@@ -795,14 +800,14 @@ class LeaseDoorsTest {
             LeaseState.EXITED,
             LeaseState.FAILED,
             LeaseState.ENDING)) {
-      UUID id = leaseOf(SlotType.WORKSPACE, "qits-workspaces", "ws-17", state, target);
-      service("dev-qits-workspaces")
+      UUID id = leaseOf(SlotType.WORKSPACE, "qits-workspaces-goservice", "ws-17", state, target);
+      service("dev-qits-workspaces-goservice")
           .delete(VOLUMES + "/ws-17")
           .then()
           .statusCode(409)
           .body("code", equalTo("WORK_VOLUME_IN_USE"));
       operator("an-operator", "qits:admin")
-          .delete(VOLUMES + "/qits-workspaces/ws-17")
+          .delete(VOLUMES + "/qits-workspaces-goservice/ws-17")
           .then()
           .statusCode(409)
           .body("code", equalTo("WORK_VOLUME_IN_USE"));
@@ -821,17 +826,17 @@ class LeaseDoorsTest {
     UUID box = UUID.randomUUID();
     TargetRows.target(lab, "lab", 4, "client-lab", false);
     TargetRows.target(box, "box", 4, "client-box", false);
-    volume(lab, "qits-workspaces", "ws-2");
-    volume(box, "qits-workspaces", "ws-1");
+    volume(lab, "qits-workspaces-goservice", "ws-2");
+    volume(box, "qits-workspaces-goservice", "ws-1");
     volume(lab, "qits-agents", "agent-1");
     operator("an-operator", "qits:admin")
         .get(VOLUMES)
         .then()
         .statusCode(200)
-        .body("ownerApp", contains("qits-agents", "qits-workspaces", "qits-workspaces"))
+        .body("ownerApp", contains("qits-agents", "qits-workspaces-goservice", "qits-workspaces-goservice"))
         .body("workKey", contains("agent-1", "ws-1", "ws-2"));
     operator("dev-qits-desk-7", "qits:desk-admin")
-        .get(VOLUMES + "?ownerApp=qits-workspaces")
+        .get(VOLUMES + "?ownerApp=qits-workspaces-goservice")
         .then()
         .statusCode(200)
         .body("workKey", contains("ws-1", "ws-2"));
@@ -841,7 +846,7 @@ class LeaseDoorsTest {
         .statusCode(200)
         .body("workKey", contains("agent-1", "ws-2"));
     operator("an-operator", "qits:admin")
-        .get(VOLUMES + "?ownerApp=qits-workspaces&targetId=" + box)
+        .get(VOLUMES + "?ownerApp=qits-workspaces-goservice&targetId=" + box)
         .then()
         .statusCode(200)
         .body("workKey", contains("ws-1"))
@@ -897,11 +902,11 @@ class LeaseDoorsTest {
   void anAgentOrAServiceAloneOpensNoOperatorDoorAndAnotherTenantSeesNoVolume() {
     UUID target = UUID.randomUUID();
     TargetRows.target(target, "lab", 4, "client-lab", false);
-    volume(target, "qits-workspaces", "ws-17");
+    volume(target, "qits-workspaces-goservice", "ws-17");
     for (String role : List.of("qits:agent", "qits:system")) {
       operator("dyn-agent", role).get(VOLUMES).then().statusCode(403);
-      operator("dev-qits-workspaces", role)
-          .delete(VOLUMES + "/qits-workspaces/ws-17")
+      operator("dev-qits-workspaces-goservice", role)
+          .delete(VOLUMES + "/qits-workspaces-goservice/ws-17")
           .then()
           .statusCode(403);
     }
