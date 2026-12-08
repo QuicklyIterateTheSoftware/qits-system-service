@@ -7,7 +7,7 @@
     <parent>
         <groupId>eu.wohlben.qits</groupId>
         <artifactId>qits-platform-system</artifactId>
-        <version>2026.1207.194231</version>
+        <version>2026.1208.15812</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -262,6 +262,15 @@
                  tree. -->
             <groupId>${project.groupId}</groupId>
             <artifactId>qits-workspaces-goservice-pacts-qits-system-service</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- The consumer pacts ConsumerPactVerificationTest verifies: each jar carries one
+                 `pacts/<consumer>_qits-system-service.json`, and the test reads them off the
+                 classpath. The pinned jar IS the source of the pact; nothing is copied into this
+                 tree. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-projects-goservice-pacts-qits-system-service</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
