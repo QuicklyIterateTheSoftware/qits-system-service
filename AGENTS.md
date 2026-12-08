@@ -137,10 +137,12 @@ volume a target holds so the runner makes it. The capacity read answers MB for R
 **A RELEASE step is run, read and judged through the runner** (qits-3408). Its work key, on the
 lease and on the hold, starts with `rel-` (`Leases.requireReleaseWorkKey`, 400
 `NOT_A_RELEASE_WORK_KEY`). The ack's `slotImages.release` is `slot-images.release`. Its owner reads
-the step log with `GET /leases/{id}/log-page?after=` (`LeaseLogPageController`): the runner's
-`LOG_PAGE`, the lines at or before `after` dropped, `next` the last line's timestamp; another
-application's lease is a 404, a lease of another type 409 `NOT_A_RELEASE_LEASE`, one audit row a
-page. The EXITED lease, its end and its `TargetLeaseChanged` carry `exitCode` and `oomKilled`.
+the step log with `GET /leases/{id}/log-page?cursor=` (`LeaseLogPageController`): the runner's
+`LOG_PAGE` from the cursor's instant, the `n` lines at it already read dropped, so lines that share
+a timestamp are never lost at a page end (qits-3497, `LeaseLogPageTest`); `after=`/`next` keep
+qits-3408's lossy instant meaning for old readers. No page is a 404 coded `NO_SUCH_LEASE` (also
+another application's lease), `STEP_NOT_STARTED` or `STEP_LOG_GONE`; a lease of another type 409
+`NOT_A_RELEASE_LEASE`, one audit row a page. The EXITED lease, its end and its `TargetLeaseChanged` carry `exitCode` and `oomKilled`.
 `ReleaseStepsTest` holds them.
 
 **What the targets could still grant is the same rule, asked, not a second copy** (qits-2573).

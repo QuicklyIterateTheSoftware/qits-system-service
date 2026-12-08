@@ -3596,7 +3596,8 @@
               "$.next"
             ],
             "strings": [
-              "$.text"
+              "$.text",
+              "$.cursor"
             ],
             "listFilteredTo": null
           }

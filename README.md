@@ -407,7 +407,7 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     GET    /system/api/targets/{id}/docker/volumes[/{name}]          volume ls / inspect (with Size)
     GET    /system/api/targets/{id}/docker/audit?limit=100           target_audit rows, newest first
     GET    /system/api/leases/{id}/logs?tail=&since=                 a lease's own container log
-    GET    /system/api/leases/{id}/log-page?after=                   leaseLogPage: a RELEASE step's log,
+    GET    /system/api/leases/{id}/log-page?cursor=|after=           leaseLogPage: a RELEASE step's log,
                                                      one page of at most 1 MiB; its owner, operators
     WS     /system/targets/socket                    qits:target-runner; sub is target.client_id
 
@@ -513,12 +513,20 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   `(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE_KEY|AUTH)` (`control/DockerRedaction`);
   a log and an exec's output are redacted by the runner. `GET /leases/{id}/logs` finds the lease's
   target, lists its containers and takes the one labelled `qits.system.runner.lease=<id>`.
-  `GET /leases/{id}/log-page?after=` (qits-3408) finds the container the same way and asks the
-  runner's `LOG_PAGE` (`docker logs --timestamps --since <after>`); it answers `{leaseId, text,
-  truncated, next}`: the lines after `after` (the ones at or before it dropped), whether more is there
-  now, and the `after` of the next page. The owner of a RELEASE lease reads it (another
-  application's lease is a 404) and an operator any; a lease of another type is 409
-  `NOT_A_RELEASE_LEASE`.
+  `GET /leases/{id}/log-page?cursor=` (qits-3408, qits-3497) finds the container the same way and
+  asks the runner's `LOG_PAGE` (`docker logs --timestamps --since <instant>`); it answers `{leaseId,
+  text, truncated, next, cursor}`. `cursor` is the position after the page, an opaque token
+  (`<instant>~<n>`: the last line's instant and how many lines at it the log holds up to there);
+  passed back, the runner is asked from that instant and exactly those `n` lines are dropped, so
+  every line comes once even when many share a timestamp. Only more than a page (1 MiB) of lines
+  at one nanosecond is moved past, with a warning logged. `after=` (an instant: the lines after it)
+  and `next` (the last line's timestamp) keep their qits-3408 meaning for the readers built on them,
+  and lose the lines that share a page's last instant; an `after` page answers a `cursor` too, and
+  both together are a 400. The owner of a RELEASE lease reads it and an operator any; a lease of
+  another type is 409 `NOT_A_RELEASE_LEASE`. No page is a 404 with a code: `NO_SUCH_LEASE` (none,
+  or another application's, as `GET /leases/{id}` answers it), `STEP_NOT_STARTED` (QUEUED, on no
+  target, or GRANTED with no container yet: ask again), `STEP_LOG_GONE` (past running and its
+  container is not there).
   **Every call is one `target_audit` row written before the answer** — `DOCKER_<OP>`, the container
   or volume, `args {tail, since, argv, timeoutSeconds}`, outcome `OK | NOT_FOUND | REFUSED | FAILED |
   TIMEOUT | NOT_CONNECTED | BAD_REQUEST` (an unknown target is NOT_FOUND with no target id); reading

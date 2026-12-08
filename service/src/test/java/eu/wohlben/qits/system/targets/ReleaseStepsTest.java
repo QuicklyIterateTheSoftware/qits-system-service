@@ -314,7 +314,8 @@ class ReleaseStepsTest {
         .body("leaseId", equalTo(step.toString()))
         .body("text", equalTo("2026-12-07T10:00:00.000000001Z cloning\n2026-12-07T10:00:01.500000000Z building\n"))
         .body("truncated", equalTo(true))
-        .body("next", equalTo("2026-12-07T10:00:01.500Z"));
+        .body("next", equalTo("2026-12-07T10:00:01.500Z"))
+        .body("cursor", equalTo("2026-12-07T10:00:01.500Z~1"));
 
     CompletableFuture<Response> second =
         async(() -> release().get(LEASES + "/" + step + "/log-page?after=2026-12-07T10:00:01.500Z"));
@@ -327,7 +328,8 @@ class ReleaseStepsTest {
         .statusCode(200)
         .body("text", equalTo("2026-12-07T10:00:09.000000000Z done\n"))
         .body("truncated", equalTo(false))
-        .body("next", equalTo("2026-12-07T10:00:09Z"));
+        .body("next", equalTo("2026-12-07T10:00:09Z"))
+        .body("cursor", equalTo("2026-12-07T10:00:09Z~1"));
 
     CompletableFuture<Response> third =
         async(() -> release().get(LEASES + "/" + step + "/log-page?after=2026-12-07T10:00:09Z"));
@@ -372,7 +374,8 @@ class ReleaseStepsTest {
         .get(LEASES + "/" + step + "/log-page")
         .then()
         .statusCode(404)
-        .body("message", equalTo("No lease " + step));
+        .body("message", equalTo("No lease " + step))
+        .body("code", equalTo("NO_SUCH_LEASE"));
     assertFalse(runner.received(Docker.class), "a refused read sends nothing");
     TargetAudit row = TargetRows.audit(step).get(0);
     assertEquals("DOCKER_LOG_PAGE", row.operation);
@@ -415,22 +418,98 @@ class ReleaseStepsTest {
   }
 
   @Test
-  void aQueuedStepAnUnknownLeaseAndAMissingContainerAre404() throws Exception {
-    release().get(LEASES + "/" + UUID.randomUUID() + "/log-page").then().statusCode(404);
-    release().get(LEASES + "/not-a-uuid/log-page").then().statusCode(404);
+  void anUnknownLeaseIsA404NoSuchLease() {
+    release()
+        .get(LEASES + "/" + UUID.randomUUID() + "/log-page")
+        .then()
+        .statusCode(404)
+        .body("code", equalTo("NO_SUCH_LEASE"));
+    release()
+        .get(LEASES + "/not-a-uuid/log-page")
+        .then()
+        .statusCode(404)
+        .body("code", equalTo("NO_SUCH_LEASE"));
+  }
+
+  @Test
+  void aQueuedStepAndAGrantedOneWithNoContainerYetHaveNotStarted() throws Exception {
     UUID queued = UUID.randomUUID();
     TargetRows.lease(queued, SlotType.RELEASE, "qits-release", "rr-8-build", LeaseState.QUEUED, null);
     release()
         .get(LEASES + "/" + queued + "/log-page")
         .then()
         .statusCode(404)
+        .body("code", equalTo("STEP_NOT_STARTED"))
         .body("message", containsString("on no target"));
     UUID step = step(LeaseState.GRANTED);
     connect();
     CompletableFuture<Response> call = async(() -> release().get(LEASES + "/" + step + "/log-page"));
     runner.dockerResult(
         runner.await(Docker.class, d -> d.op() == DockerOp.LIST_CONTAINERS), DockerStatus.OK, "[]");
-    call.join().then().statusCode(404).body("message", containsString("has no container"));
+    call.join()
+        .then()
+        .statusCode(404)
+        .body("code", equalTo("STEP_NOT_STARTED"))
+        .body("message", containsString("has no container"));
+  }
+
+  @Test
+  void anExitedStepWhoseContainerIsGoneHasNoLogAnyMore() throws Exception {
+    UUID step = step(LeaseState.EXITED);
+    connect();
+    CompletableFuture<Response> listed = async(() -> release().get(LEASES + "/" + step + "/log-page"));
+    runner.dockerResult(
+        runner.await(Docker.class, d -> d.op() == DockerOp.LIST_CONTAINERS), DockerStatus.OK, "[]");
+    listed.join().then().statusCode(404).body("code", equalTo("STEP_LOG_GONE"));
+
+    // Removed between the listing and the page: the runner's NOT_FOUND reads the same.
+    CompletableFuture<Response> paged = async(() -> release().get(LEASES + "/" + step + "/log-page"));
+    runner.dockerResult(listedThenPage(step), DockerStatus.NOT_FOUND, "no container " + CONTAINER);
+    paged.join().then().statusCode(404).body("code", equalTo("STEP_LOG_GONE"));
+  }
+
+  @Test
+  void aCursorPagesThroughLinesThatShareATimestamp() throws Exception {
+    UUID step = step(LeaseState.RUNNING);
+    connect();
+    String tie = "2026-12-07T10:00:01.500000000Z";
+    CompletableFuture<Response> first = async(() -> release().get(LEASES + "/" + step + "/log-page"));
+    page(listedThenPage(step), "2026-12-07T10:00:00Z cloning\n" + tie + " one\n" + tie + " two\n", true);
+    String cursor = first.join().then().statusCode(200).extract().path("cursor");
+    assertEquals("2026-12-07T10:00:01.500Z~2", cursor);
+
+    CompletableFuture<Response> second =
+        async(() -> release().queryParam("cursor", cursor).get(LEASES + "/" + step + "/log-page"));
+    Docker two = listedThenPage(step);
+    assertEquals("2026-12-07T10:00:01.500Z", two.since(), "the runner is asked from the instant");
+    page(two, tie + " one\n" + tie + " two\n" + tie + " three\n2026-12-07T10:00:02Z done\n", false);
+    second
+        .join()
+        .then()
+        .statusCode(200)
+        .body("text", equalTo(tie + " three\n2026-12-07T10:00:02Z done\n"))
+        .body("truncated", equalTo(false))
+        .body("cursor", equalTo("2026-12-07T10:00:02Z~1"));
+  }
+
+  @Test
+  void aCursorThatIsNoneOrOneBesideAfterIsA400AndAsksNoRunner() throws Exception {
+    UUID step = step(LeaseState.RUNNING);
+    connect();
+    release()
+        .get(LEASES + "/" + step + "/log-page?cursor=2026-12-07T10:00:01Z")
+        .then()
+        .statusCode(400)
+        .body("message", containsString("cursor"));
+    release()
+        .queryParam("cursor", "2026-12-07T10:00:01Z~1")
+        .queryParam("after", "2026-12-07T10:00:01Z")
+        .get(LEASES + "/" + step + "/log-page")
+        .then()
+        .statusCode(400)
+        .body("message", containsString("not both"));
+    assertFalse(runner.received(Docker.class));
+    assertTrue(TargetRows.audit(step).stream().allMatch(r -> "BAD_REQUEST".equals(r.outcome)));
   }
 
   @Test

@@ -14,13 +14,13 @@
           "type" : "eu.wohlben.qits.system.targets.api.DockerDoor$Call",
           "kind" : "assembler",
           "via" : null,
-          "site" : "LeaseLogPageController.page(String, String)"
+          "site" : "LeaseLogPageController.page(String, String, String)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.LeaseLogPageController$LogPage",
           "kind" : "assembler",
           "via" : null,
-          "site" : "LeaseLogPageController.page(String, String)"
+          "site" : "LeaseLogPageController.page(String, String, String)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.TargetDockerController$DockerDone",
@@ -200,13 +200,13 @@
           "type" : "eu.wohlben.qits.system.targets.api.DockerDoor$Call",
           "kind" : "assembler",
           "via" : null,
-          "site" : "LeaseLogPageController.page(String, String)"
+          "site" : "LeaseLogPageController.page(String, String, String)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.LeaseLogPageController$LogPage",
           "kind" : "assembler",
           "via" : null,
-          "site" : "LeaseLogPageController.page(String, String)"
+          "site" : "LeaseLogPageController.page(String, String, String)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.TargetController$PatchTargetRequest",
