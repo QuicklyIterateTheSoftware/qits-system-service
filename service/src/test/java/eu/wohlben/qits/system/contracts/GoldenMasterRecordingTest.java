@@ -200,6 +200,43 @@ class GoldenMasterRecordingTest {
             200,
             null,
             BEARER));
+    // qits-3532: a target's release memory as the landing app and the CLI show and set it, as the
+    // operator: offered, part of it leased, one lease waiting; set, cleared and refused. The set
+    // stays below what the waiting lease needs, so no allocation pass grants it after the answer.
+    String leased = ProviderStates.A_TARGET_WITH_A_RELEASE_LEASE;
+    all.add(call(leased, "listTargets", "GET", API + "/targets", 200, null, Map.of()));
+    all.add(call(leased, "getTarget", "GET", TARGET, 200, null, Map.of()));
+    all.add(
+        call(leased, "listLeases", "GET", API + "/leases?targetId={targetId}", 200, null, Map.of()));
+    all.add(
+        call(
+            leased,
+            "getTargetCapacity",
+            "GET",
+            API + "/targets/capacity?slotType=RELEASE",
+            200,
+            null,
+            Map.of()));
+    all.add(
+        call(leased, "patchTarget", "PATCH", TARGET, 200, "{\"releaseMemory\":9000}", Map.of()));
+    all.add(
+        call(
+            ProviderStates.A_TARGET_OFFERING_RELEASE_MEMORY,
+            "patchTarget",
+            "PATCH",
+            TARGET,
+            200,
+            "{\"releaseMemory\":null}",
+            Map.of()));
+    all.add(
+        call(
+            ProviderStates.A_TARGET_WITH_LITTLE_MEMORY,
+            "patchTarget",
+            "PATCH",
+            TARGET,
+            400,
+            "{\"releaseMemory\":8000}",
+            Map.of()));
     return List.copyOf(all);
   }
 

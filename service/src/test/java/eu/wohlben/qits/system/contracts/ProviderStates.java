@@ -401,6 +401,22 @@ public class ProviderStates {
    */
   public static final String AN_EXITED_RELEASE_LEASE = "an exited release lease";
 
+  /**
+   * Target {@code lab}, its runner connected, offering {@link #RELEASE_POOL} MB of release memory.
+   * qits-release's lease {@code rr-1-build} (work key {@code rel-rr-1}) is GRANTED there and holds
+   * {@link #RELEASE_LEASE_MB} MB of it; its lease {@code rr-2-build} (work key {@code rel-rr-2})
+   * waits QUEUED for {@link #QUEUED_RELEASE_LEASE_MB} MB, more than is free (qits-3532). The state
+   * the landing app and the CLI show and set a target's release memory in. Param {@code targetId}.
+   */
+  public static final String A_TARGET_WITH_A_RELEASE_LEASE = "a target with a release lease";
+
+  /**
+   * Target {@code lab} as {@link #A_DECLARED_TARGET}, reporting {@link #LITTLE_MEMORY_GIB} GiB of
+   * memory and offering no release memory (qits-3532): {@link #RELEASE_POOL} MB is more than that
+   * memory less the 2g node memory reserve. Param {@code targetId}.
+   */
+  public static final String A_TARGET_WITH_LITTLE_MEMORY = "a target with little memory";
+
   /** The one page {@link #dockerAnswer} answers a {@code LOG_PAGE} with: a step killed for memory. */
   static final String STEP_LOG =
       "2026-01-01T00:00:00.000000001Z [INFO] Building qits-system-service\n"
@@ -524,6 +540,14 @@ public class ProviderStates {
 
   /** The release memory the RELEASE states' lease takes, in MB. */
   static final int RELEASE_LEASE_MB = 4000;
+
+  /** {@link #A_TARGET_WITH_A_RELEASE_LEASE}'s queued lease, and the MB it waits for. */
+  static final String QUEUED_RELEASE_LEASE_ID = Freezer.frozenId(5);
+
+  static final int QUEUED_RELEASE_LEASE_MB = 6000;
+
+  /** The memory {@link #A_TARGET_WITH_LITTLE_MEMORY}'s target reports, in GiB. */
+  static final long LITTLE_MEMORY_GIB = 8;
 
   /** A tenant's lease, as the per-tenant states stand it up. */
   record Tenant(
@@ -688,6 +712,8 @@ public class ProviderStates {
     states.put(A_TARGET_OFFERING_RELEASE_MEMORY, () -> aTargetOfferingReleaseMemory(false));
     states.put(A_HELD_RELEASE_WORK_VOLUME, () -> aTargetOfferingReleaseMemory(true));
     states.put(AN_EXITED_RELEASE_LEASE, this::anExitedReleaseLease);
+    states.put(A_TARGET_WITH_A_RELEASE_LEASE, this::aTargetWithAReleaseLease);
+    states.put(A_TARGET_WITH_LITTLE_MEMORY, this::aTargetWithLittleMemory);
     states.put(A_CONNECTED_TARGET, this::aConnectedTarget);
     states.put(A_CLAUDE_SIGN_IN_AWAITING_ITS_CODE, this::aClaudeSignInAwaitingItsCode);
     states.put(A_CONNECTED_TARGET_WITH_LEASES, this::aConnectedTargetWithLeases);
@@ -1304,6 +1330,72 @@ public class ProviderStates {
     connectRunner(6);
     runner.answering(ProviderStates::dockerAnswer);
     return setup;
+  }
+
+  /**
+   * {@link #A_TARGET_WITH_A_RELEASE_LEASE}. The leases go in after the estate arrived, as in {@link
+   * #aConnectedTargetWithLeases}, so the connection's allocation pass never sees them.
+   */
+  private Setup aTargetWithAReleaseLease() {
+    fresh();
+    UUID target = UUID.fromString(TARGET_ID);
+    TargetRows.target(target, "lab", 6, RUNNER_CLIENT, false);
+    QuarkusTransaction.requiringNew()
+        .run(() -> Target.<Target>findById(target).maxReleaseMemory = RELEASE_POOL);
+    connectRunner(6);
+    releaseLease(
+        UUID.fromString(LEASE_ID), "rr-1-build", "rel-rr-1", RELEASE_LEASE_MB, LeaseState.GRANTED);
+    releaseLease(
+        UUID.fromString(QUEUED_RELEASE_LEASE_ID),
+        "rr-2-build",
+        "rel-rr-2",
+        QUEUED_RELEASE_LEASE_MB,
+        LeaseState.QUEUED);
+    return new Setup(Map.of("targetId", TARGET_ID));
+  }
+
+  /**
+   * A qits-release lease taking {@code mb} MB: GRANTED on target {@code lab} with its work volume
+   * there, or QUEUED on no target with the allocator's detail.
+   */
+  private static void releaseLease(
+      UUID id, String ownerRef, String workKey, int mb, LeaseState state) {
+    boolean placed = state != LeaseState.QUEUED;
+    UUID target = UUID.fromString(TARGET_ID);
+    TargetRows.lease(id, SlotType.RELEASE, RELEASES.app(), ownerRef, state, placed ? target : null);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Lease lease = Lease.findById(id);
+              lease.workKey = workKey;
+              lease.releaseMemory = mb;
+              lease.spec =
+                  "{\"env\":{\"QITS_TOKEN\":\"qits_tok_lease\"},\"image\":\""
+                      + RELEASE_IMAGE
+                      + "\",\"limits\":{\"memory\":\""
+                      + mb
+                      + "m\"},\"user\":\"1000\"}";
+              lease.specHash = "spec-hash-1";
+              if (placed) {
+                WorkVolume volume = new WorkVolume();
+                volume.ownerApp = RELEASES.app();
+                volume.workKey = workKey;
+                volume.targetId = target;
+                volume.volumeName = "qits-system-runner-work-" + workKey + "-00000000";
+                volume.createdAt = TargetRows.T0;
+                volume.persist();
+              } else {
+                lease.detail = "no target has " + mb + " MB of release memory free";
+              }
+            });
+  }
+
+  /** {@link #A_TARGET_WITH_LITTLE_MEMORY}: {@link #aDeclaredTarget}'s row with its memory. */
+  private Setup aTargetWithLittleMemory() {
+    aDeclaredTarget();
+    long gib = 1024L * 1024 * 1024;
+    TargetRows.memory(UUID.fromString(TARGET_ID), LITTLE_MEMORY_GIB * gib, null);
+    return new Setup(Map.of("targetId", TARGET_ID));
   }
 
   /** {@link #AN_UNUSED_AGENT_WORK_VOLUME}: the AGENT tenant's ENDED lease, and its owner app as a param. */
