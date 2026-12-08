@@ -177,7 +177,13 @@ Every RELEASE lease names a `workKey`, its release request's volume, which pins 
 target. A release request holds its volume before any lease (`PUT /work-volumes/{workKey}`): the
 row is made on the available target with the most free release MB, the estate's `workVolumes` names
 it so the runner makes it, it outlives every lease that mounts it, and the owner's purge removes it.
-An offer above the memory less the reserve is 400 `RELEASE_MEMORY_EXCEEDS_MEMORY`. Offer release
+An offer above the memory less the reserve is 400 `RELEASE_MEMORY_EXCEEDS_MEMORY`. A target that
+offers release memory keeps its git and artifacts node mirrors (qits-3377): a release step has no
+token, so it reads dependencies only through the artifacts mirror and fetches repositories through
+the git mirror first. The patch that starts offering it turns both on (commissioning the mirror's
+client if none is held), and a patch that turns either off while release memory is offered, or
+offers it with either turned off, is 409 `RELEASE_NEEDS_MIRRORS`. A row that already offered release
+memory without them is not changed by a patch that names neither. Offer release
 memory only on a target whose runner runs RELEASE leases (qits-3372): an older runner refuses an
 estate that names RELEASE. The work key of a RELEASE lease and of a held volume starts with `rel-`
 (`rel-<request>`, 400 `NOT_A_RELEASE_WORK_KEY` otherwise, qits-3408), and the ack names the release

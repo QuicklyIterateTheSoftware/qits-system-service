@@ -502,10 +502,12 @@ public class Targets {
                   if (setting != null) {
                     target.slotsSetting = setting.slots();
                   }
+                  boolean offeredBefore = target.releaseMemoryBytes() > 0;
                   if (release != null) {
                     target.maxReleaseMemory = release.mb();
                     requireReleaseMemoryFits(target, globalReserve);
                   }
+                  requireMirrorsForRelease(target, mirrors, release, offeredBefore);
                   if (reservations != null
                       || maximums != null
                       || reserve != null
@@ -1264,6 +1266,34 @@ public class Targets {
    * above its memory less its node memory reserve (qits-3371). A target that reports no memory is
    * not checked.
    */
+  /**
+   * A target that offers release memory keeps its git and artifacts node mirrors (qits-3377). The
+   * controller turns both on in the patch that starts offering it ({@code
+   * TargetController#patch}); this refuses, 409 {@link TargetRefusal#RELEASE_NEEDS_MIRRORS}, a
+   * patch that turns either off while release memory is offered after it, and one that starts
+   * offering release memory with either turned off. A patch that names neither leaves a target as
+   * it was, so an older row offering release memory without its mirrors is not refused for an
+   * unrelated change.
+   */
+  static void requireMirrorsForRelease(
+      Target target, MirrorOptions mirrors, ReleaseMemory release, boolean offeredBefore) {
+    if (target.releaseMemoryBytes() <= 0 || (target.gitMirror && target.artifactsMirror)) {
+      return;
+    }
+    boolean turnedOff =
+        mirrors != null
+            && (Boolean.FALSE.equals(mirrors.git()) || Boolean.FALSE.equals(mirrors.artifacts()));
+    if (turnedOff || (release != null && !offeredBefore)) {
+      throw TargetRefusal.conflict(
+          TargetRefusal.RELEASE_NEEDS_MIRRORS,
+          "Target "
+              + target.name
+              + " offers release memory, so it keeps its git and artifacts node mirrors: a release"
+              + " step reads dependencies only through the artifacts mirror and fetches"
+              + " repositories through the git mirror. Offer no release memory first");
+    }
+  }
+
   static void requireReleaseMemoryFits(Target target, long reserveBytes) {
     Long capacity = TargetAllocation.capacityBeforeReleaseOf(target, reserveBytes);
     if (capacity != null && target.releaseMemoryBytes() > capacity) {

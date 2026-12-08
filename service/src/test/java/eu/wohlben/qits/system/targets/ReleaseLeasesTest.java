@@ -150,6 +150,63 @@ class ReleaseLeasesTest {
 
   // --- the release memory a target offers --------------------------------------------------------
 
+  /**
+   * qits-3377: a target that starts offering release memory turns its git and artifacts node
+   * mirrors on in the same patch, and keeps them while it offers any: a patch that turns either
+   * off is refused 409 RELEASE_NEEDS_MIRRORS, as is an offer that names one off. Once it offers
+   * none, the mirrors may go.
+   */
+  @Test
+  void aTargetOfferingReleaseMemoryKeepsItsGitAndArtifactsMirrors() {
+    UUID target = UUID.randomUUID();
+    TargetRows.target(target, "lab", 4, "client-lab", false);
+    TargetRows.memory(target, 16 * GIB, null);
+    admin()
+        .contentType("application/json")
+        .body("{\"releaseMemory\":8000,\"artifactsMirror\":false}")
+        .patch(TARGETS + "/" + target)
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("RELEASE_NEEDS_MIRRORS"));
+    assertNull(TargetRows.reloadTarget(target).maxReleaseMemory, "a refused patch changes nothing");
+
+    offer(target, "8000")
+        .then()
+        .statusCode(200)
+        .body("releaseMemory.total", equalTo(8000))
+        .body("gitMirror", equalTo(true))
+        .body("artifactsMirror", equalTo(true));
+    var row = TargetRows.reloadTarget(target);
+    assertTrue(row.gitMirror && row.artifactsMirror && row.nodeMirrorClientId != null, "both on, one client");
+
+    for (String off : List.of("{\"gitMirror\":false}", "{\"artifactsMirror\":false}")) {
+      admin()
+          .contentType("application/json")
+          .body(off)
+          .patch(TARGETS + "/" + target)
+          .then()
+          .statusCode(409)
+          .body("code", equalTo("RELEASE_NEEDS_MIRRORS"));
+    }
+    offer(target, "9000").then().statusCode(200).body("gitMirror", equalTo(true));
+    admin()
+        .contentType("application/json")
+        .body("{\"description\":\"the lab\"}")
+        .patch(TARGETS + "/" + target)
+        .then()
+        .statusCode(200);
+
+    offer(target, "null").then().statusCode(200).body("releaseMemory", nullValue());
+    admin()
+        .contentType("application/json")
+        .body("{\"gitMirror\":false,\"artifactsMirror\":false}")
+        .patch(TARGETS + "/" + target)
+        .then()
+        .statusCode(200)
+        .body("gitMirror", equalTo(false))
+        .body("artifactsMirror", equalTo(false));
+  }
+
   @Test
   void aTargetOffersReleaseMemoryByThePatchAndNeverMoreThanItsMemory() {
     UUID target = UUID.randomUUID();

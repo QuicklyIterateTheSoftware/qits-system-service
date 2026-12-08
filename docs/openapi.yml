@@ -757,7 +757,10 @@ components:
           description: "The release memory the target offers to RELEASE leases, in\
             \ MB (qits-3371): a whole number, at most the target's memory less its\
             \ node memory reserve. Held back from the memory of every other lease.\
-            \ Absent leaves it, an explicit null or 0 offers none"
+            \ Absent leaves it, an explicit null or 0 offers none. A target that starts\
+            \ offering it turns its git and artifacts node mirrors on in the same\
+            \ patch, unless the patch turns one off, which is refused (qits-3377);\
+            \ the answer shows both on"
     RegisterTargetRequest:
       type: object
       properties:
@@ -2455,7 +2458,9 @@ paths:
         "409":
           description: "RESERVATIONS_EXCEED_TOTAL: their sum is above the target's\
             \ effective slots total as the patch leaves it; MAXIMUM_BELOW_RESERVATION:\
-            \ a type's maximum is below its reservation"
+            \ a type's maximum is below its reservation; RELEASE_NEEDS_MIRRORS: the\
+            \ patch turns the git or artifacts node mirror off while the target offers\
+            \ release memory"
         "502":
           description: "IDP_REFUSED: qits-idp did not commission the node mirror's\
             \ client"
@@ -3624,4 +3629,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1207.194231
+  version: 2026.1208.144409

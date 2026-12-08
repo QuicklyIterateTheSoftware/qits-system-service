@@ -42,6 +42,13 @@ public class TargetRefusal extends SystemException {
   public static final String RELEASE_MEMORY_EXCEEDS_MEMORY = "RELEASE_MEMORY_EXCEEDS_MEMORY";
 
   /**
+   * A patch that leaves a target offering release memory without its git or artifacts node mirror
+   * (qits-3377, 409): a release step has no token, so it reads dependencies only through the
+   * artifacts mirror, and its checkout fetches the bulk of a repository from the git mirror.
+   */
+  public static final String RELEASE_NEEDS_MIRRORS = "RELEASE_NEEDS_MIRRORS";
+
+  /**
    * A RELEASE lease or a held work volume whose work key does not start with {@code rel-}
    * (qits-3408, 400): the runner names a release request's volume {@code rel-<request>}.
    */

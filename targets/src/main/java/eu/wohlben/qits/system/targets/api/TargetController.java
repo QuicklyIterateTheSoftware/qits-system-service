@@ -214,7 +214,10 @@ public class TargetController {
                   "The release memory the target offers to RELEASE leases, in MB (qits-3371): a"
                       + " whole number, at most the target's memory less its node memory reserve."
                       + " Held back from the memory of every other lease. Absent leaves it, an"
-                      + " explicit null or 0 offers none")
+                      + " explicit null or 0 offers none. A target that starts offering it turns"
+                      + " its git and artifacts node mirrors on in the same patch, unless the"
+                      + " patch turns one off, which is refused (qits-3377); the answer shows"
+                      + " both on")
           JsonNode releaseMemory) {}
 
   @Schema(name = "ResetTargetNodeMirrorRequest")
@@ -433,7 +436,8 @@ public class TargetController {
       description =
           "RESERVATIONS_EXCEED_TOTAL: their sum is above the target's effective slots total as"
               + " the patch leaves it; MAXIMUM_BELOW_RESERVATION: a type's maximum is below its"
-              + " reservation")
+              + " reservation; RELEASE_NEEDS_MIRRORS: the patch turns the git or artifacts node"
+              + " mirror off while the target offers release memory")
   @APIResponse(
       responseCode = "502",
       description = "IDP_REFUSED: qits-idp did not commission the node mirror's client")
@@ -453,9 +457,19 @@ public class TargetController {
     Targets.NodeMemoryReserve reserve = nodeMemoryReserve(change.nodeMemoryReserve());
     Targets.SlotsSetting setting = slotsSetting(change.slots());
     Targets.ReleaseMemory release = releaseMemory(change.releaseMemory());
+    Boolean gitMirror = change.gitMirror();
+    Boolean artifactsMirror = change.artifactsMirror();
+    if (release != null
+        && release.mb() != null
+        && release.mb() > 0
+        && targets.get(targetId).releaseMemoryBytes() == 0) {
+      // qits-3377: a target that starts offering release memory keeps both mirrors. A patch that
+      // names one off is refused in Targets.patch.
+      gitMirror = gitMirror == null ? Boolean.TRUE : gitMirror;
+      artifactsMirror = artifactsMirror == null ? Boolean.TRUE : artifactsMirror;
+    }
     Targets.MirrorOptions mirrors =
-        mirrorOptions(
-            targetId, change.gitMirror(), change.artifactsMirror(), change.imageMirror());
+        mirrorOptions(targetId, gitMirror, artifactsMirror, change.imageMirror());
     Targets.Patched outcome;
     try {
       outcome =
