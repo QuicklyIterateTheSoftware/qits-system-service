@@ -124,7 +124,43 @@ class ConsumerPactVerificationTest {
               "2026.1207.141742",
               "stopWorkspaceContainer: endLease",
               "the pact asks for a null detail, but the sent reason is answered as the detail;"
-                  + " fixed by the consumer in 2026.1207.175525"));
+                  + " fixed by the consumer in 2026.1207.175525"),
+          // qits-projects-goservice pact 2026.1207.210513 (the pact of deployed 2026.1207.221528
+          // and of the rollback target 2026.1207.214442, from qits-3395) is wrong in two ways: it
+          // sends an image outside the desk slot-image prefix, and a bearer the state does not
+          // grant. The provider is right. Remove the four entries once that pact version is
+          // neither deployed nor a rollback target (qits-3472).
+          new KnownWrong(
+              "qits-projects-goservice",
+              "2026.1207.210513",
+              "desk.Keeper: replaceLeaseSpec a queued desk lease",
+              "the pact sends the image registry.qits.example.test/qits/project-agent:2026.1, which"
+                  + " is outside the DESK slot-image prefix"
+                  + " (registry.qits.<QITS_DOMAIN>/qits/project-agent), so the provider answers"
+                  + " 400 IMAGE_NOT_ALLOWED; the consumer fixes its pact in qits-3472"),
+          new KnownWrong(
+              "qits-projects-goservice",
+              "2026.1207.210513",
+              "desk.Keeper: replaceLeaseSpec a running desk lease",
+              "the pact sends the image registry.qits.example.test/qits/project-agent:2026.1, which"
+                  + " is outside the DESK slot-image prefix"
+                  + " (registry.qits.<QITS_DOMAIN>/qits/project-agent), so the provider answers"
+                  + " 400 IMAGE_NOT_ALLOWED; the consumer fixes its pact in qits-3472"),
+          new KnownWrong(
+              "qits-projects-goservice",
+              "2026.1207.210513",
+              "ensureFrontDesk: createLease",
+              "the pact sends the image registry.qits.example.test/qits/project-agent:2026.1, which"
+                  + " is outside the DESK slot-image prefix"
+                  + " (registry.qits.<QITS_DOMAIN>/qits/project-agent), so the provider answers"
+                  + " 400 IMAGE_NOT_ALLOWED; the consumer fixes its pact in qits-3472"),
+          new KnownWrong(
+              "qits-projects-goservice",
+              "2026.1207.210513",
+              "ensureFrontDesk: listTargets (legacy desk)",
+              "the pact sends the bearer qits_tok_contract-qits-projects, which the state 'a"
+                  + " connected target with leases' does not grant; the consumer fixes its pact in"
+                  + " qits-3472"));
 
   @jakarta.inject.Inject eu.wohlben.qits.system.targets.ContractBearers bearers;
 
