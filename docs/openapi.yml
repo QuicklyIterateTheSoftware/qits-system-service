@@ -547,17 +547,22 @@ components:
           type: string
           description: "The page's lines, each ending in a newline and starting with\
             \ docker's RFC 3339 timestamp (nanoseconds) and a space; stderr is joined\
-            \ to stdout. Secret values are redacted. Empty when no line is after `after`"
+            \ to stdout. Secret values are redacted. Empty when no line is past the\
+            \ position asked"
         truncated:
           type: boolean
-          description: "More of the log is there now: ask again with after = next.\
+          description: "More of the log is there now: ask again with cursor = cursor.\
             \ False: the page reaches the end of the log so far"
         next:
           type: string
           description: "The `after` of the next page: the last line's timestamp, else\
-            \ the `after` asked (null when none was). A full page of lines that all\
-            \ share the asked instant moves it on by one nanosecond, so a reader is\
-            \ never stuck"
+            \ the instant asked (null when none was). Lines that share it with the\
+            \ next page's first are lost by `after`; page by `cursor` instead"
+        cursor:
+          type: string
+          description: "The position after this page, to pass back as `cursor`: every\
+            \ line comes once, also when many share a timestamp (qits-3497). An opaque\
+            \ token; null only when the log is empty and no position was asked"
     LogChunk:
       type: object
       properties:
@@ -1622,8 +1627,9 @@ paths:
         - qits:desk-admin
   /system/api/leases/{id}/log-page:
     get:
-      summary: "One page of a RELEASE lease's step log: the lines after `after`, at\
-        \ most 1 MiB. Its owner reads its own lease; an operator any (qits-3408)"
+      summary: "One page of a RELEASE lease's step log: the lines past `cursor` (or\
+        \ after `after`), at most 1 MiB. Its owner reads its own lease; an operator\
+        \ any (qits-3408, qits-3497)"
       operationId: leaseLogPage
       parameters:
       - name: id
@@ -1631,9 +1637,15 @@ paths:
         required: true
         schema:
           type: string
-      - description: "An RFC 3339 instant, the `next` of the page before; absent reads\
-          \ from the start"
+      - description: "An RFC 3339 instant, the `next` of the page before: the lines\
+          \ after it. Absent (with no `cursor`) reads from the start. Prefer `cursor`"
         name: after
+        in: query
+        schema:
+          type: string
+      - description: "The `cursor` of the page before: the lines past it, none lost\
+          \ or repeated. Absent (with no `after`) reads from the start; not with `after`"
+        name: cursor
         in: query
         schema:
           type: string
@@ -1645,12 +1657,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/LeaseLogPage"
         "400":
-          description: '`after` is not an RFC 3339 instant'
+          description: "`after` is not an RFC 3339 instant, `cursor` is not a page's\
+            \ cursor, or both are given"
         "403":
           description: "DOCKER_REFUSED: the runner refused the page (a runner before\
             \ qits-3372)"
         "404":
-          description: "No such lease, not the caller's, on no target yet, or its\
+          description: "NO_SUCH_LEASE: no such lease, or not the caller's; STEP_NOT_STARTED:\
+            \ the lease is QUEUED, on no target, or GRANTED with no container yet\
+            \ (ask again later); STEP_LOG_GONE: the lease is past running and its\
             \ container is not there"
         "409":
           description: "NOT_A_RELEASE_LEASE: the lease is not RELEASE; TARGET_UNAVAILABLE:\
@@ -3629,4 +3644,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1208.144409
+  version: 2026.1208.203205

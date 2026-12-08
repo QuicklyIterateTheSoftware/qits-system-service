@@ -56,6 +56,24 @@ public class TargetRefusal extends SystemException {
 
   /** A step log page asked of a lease that is not RELEASE (qits-3408, 409). */
   public static final String NOT_A_RELEASE_LEASE = "NOT_A_RELEASE_LEASE";
+
+  /**
+   * A step log page of a lease there is none of for the caller (qits-3497, 404): unknown, not a
+   * UUID, or another application's, which reads as none as {@code GET /leases/{id}} answers it.
+   */
+  public static final String NO_SUCH_LEASE = "NO_SUCH_LEASE";
+
+  /**
+   * A step log page of a lease whose step has not started (qits-3497, 404): QUEUED, on no target,
+   * or GRANTED with no container yet. Asking again later can answer a page.
+   */
+  public static final String STEP_NOT_STARTED = "STEP_NOT_STARTED";
+
+  /**
+   * A step log page of a lease past running whose container is not there (qits-3497, 404): it was
+   * removed, or never made. Asking again will not answer a page.
+   */
+  public static final String STEP_LOG_GONE = "STEP_LOG_GONE";
   /** A refresh of a lease that is not RUNNING (qits-2091): only a running container is recreated. */
   public static final String LEASE_NOT_RUNNING = "LEASE_NOT_RUNNING";
   public static final String TARGET_NAME_TAKEN = "TARGET_NAME_TAKEN";
@@ -95,6 +113,10 @@ public class TargetRefusal extends SystemException {
 
   public static TargetRefusal notFound(String message) {
     return new TargetRefusal(404, null, message);
+  }
+
+  public static TargetRefusal notFound(String code, String message) {
+    return new TargetRefusal(404, code, message);
   }
 
   public static TargetRefusal forbidden(String code, String message) {
