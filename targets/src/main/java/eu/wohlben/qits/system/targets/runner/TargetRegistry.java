@@ -1017,7 +1017,8 @@ public class TargetRegistry implements TargetPresence {
 
   /**
    * {@code ack} with the system runner's extension: slot images, probe image, registry mirrors and
-   * the target's node mirror ({@link #nodeMirror}).
+   * the target's node mirror ({@link #nodeMirror}). The slot images carry RELEASE's prefix
+   * (qits-3408), without which the runner refuses every RELEASE lease.
    */
   Ack ack(Session session, Target row, int slots) {
     String probe = probeImages.current();
@@ -1029,7 +1030,8 @@ public class TargetRegistry implements TargetPresence {
                 images.get(SlotType.CI.key()),
                 images.get(SlotType.WORKSPACE.key()),
                 images.get(SlotType.DESK.key()),
-                images.get(SlotType.AGENT.key())),
+                images.get(SlotType.AGENT.key()),
+                images.get(SlotType.RELEASE.key())),
             probe,
             addresses.registryMirrors(),
             nodeMirror(row),

@@ -55,7 +55,8 @@ uses `uuidv7()`. `UUID.randomUUID()` only for secrets, nonces or kept prefixes, 
                DockerSizes (pure)
     api/       TargetController (/targets), LeaseController (/leases), WorkVolumeController,
                TargetDockerController (/targets/{id}/docker), LeaseLogsController
-               (/leases/{id}/logs), DockerDoor (their audit and status mapping)
+               (/leases/{id}/logs), LeaseLogPageController (/leases/{id}/log-page),
+               DockerDoor (their audit and status mapping)
     runner/    TargetRunnerSocket, TargetRegistry, TargetHealth, TargetDocker, TargetFrames, TargetPins,
                TargetAddresses, TargetLoginCommand, TargetInstallScript, TargetCommissionReconcile,
                SocketBearerLifetime, TargetSignIns
@@ -132,6 +133,15 @@ owner's. A volume is held with no lease by `WorkVolumes.commission` (`PUT /work-
 RELEASE tenants only), on `SlotAllocator.volumeTarget`; the estate's `workVolumes` names every
 volume a target holds so the runner makes it. The capacity read answers MB for RELEASE.
 `ReleaseAllocatorTest` is the table; `ReleaseLeasesTest` the APIs and the volume's life.
+
+**A RELEASE step is run, read and judged through the runner** (qits-3408). Its work key, on the
+lease and on the hold, starts with `rel-` (`Leases.requireReleaseWorkKey`, 400
+`NOT_A_RELEASE_WORK_KEY`). The ack's `slotImages.release` is `slot-images.release`. Its owner reads
+the step log with `GET /leases/{id}/log-page?after=` (`LeaseLogPageController`): the runner's
+`LOG_PAGE`, the lines at or before `after` dropped, `next` the last line's timestamp; another
+application's lease is a 404, a lease of another type 409 `NOT_A_RELEASE_LEASE`, one audit row a
+page. The EXITED lease, its end and its `TargetLeaseChanged` carry `exitCode` and `oomKilled`.
+`ReleaseStepsTest` holds them.
 
 **What the targets could still grant is the same rule, asked, not a second copy** (qits-2573).
 `GET /system/api/targets/capacity?slotType=<type>` (the read roles of `GET /targets` and `qits:desk`) answers
@@ -226,9 +236,9 @@ again, and ENDING occupies one. Unlisted, its container is removed by the runner
 which moves that type's `warm_image` row to `<slot image>:<version>`, forward only (versions
 compared part by part as numbers). An estate carries `warmImages` for every type the target can
 ever run (`SlotAllocator.canEverRun`: `T − Σ_{u≠t} r[u] > 0`), and a move pushes the estate of
-every connected target that can run the type. The pinned protocol jar's `Estate` has no
-`warmImages` yet, so `TargetFrames.encodeEstate` adds the key to the codec's map; once a jar that
-carries it is pinned, that seam folds back into the record.
+every connected target that can run the type. The pinned protocol jar's `Estate` carries
+`warmImages` and `workVolumes`, and its `SlotType` RELEASE (qits-3408): `TargetFrames.encodeEstate`
+is the jar's own encoding, with nothing added by hand.
 
 **The login probe's image is chosen from the leases, never a `:latest`** (`runner/ProbeImages`):
 the newest non-ENDED WORKSPACE lease's image (QUEUED counts), else the newest DESK lease's, else the newest AGENT lease's, else

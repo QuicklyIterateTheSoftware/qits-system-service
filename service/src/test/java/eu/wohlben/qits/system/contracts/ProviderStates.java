@@ -369,8 +369,8 @@ public class ProviderStates {
   public static final String AN_UNUSED_AGENT_WORK_VOLUME = "an unused agent work volume";
 
   /**
-   * qits-release's RELEASE lease {@code rr-1-build} (work key {@code rr-1}), taking 4000 MB of
-   * release memory, QUEUED (qits-3371).
+   * qits-release's RELEASE lease {@code rr-1-build} (work key {@code rel-rr-1}, qits-3408), taking
+   * 4000 MB of release memory, QUEUED (qits-3371).
    */
   public static final String A_QUEUED_RELEASE_LEASE = "a queued release lease";
 
@@ -383,15 +383,28 @@ public class ProviderStates {
   /**
    * Target {@code lab}, its runner connected, offering 8000 MB of release memory, and no work
    * volume yet (qits-3371): the state a release request's volume is first held in. Params {@code
-   * authorization} (qits-release's bearer), {@code targetId} and {@code workKey} ({@code rr-1}).
+   * authorization} (qits-release's bearer), {@code targetId} and {@code workKey} ({@code rel-rr-1}).
    */
   public static final String A_TARGET_OFFERING_RELEASE_MEMORY = "a target offering release memory";
 
   /**
-   * {@link #A_TARGET_OFFERING_RELEASE_MEMORY} with qits-release's work volume {@code rr-1} held on
+   * {@link #A_TARGET_OFFERING_RELEASE_MEMORY} with qits-release's work volume {@code rel-rr-1} held on
    * it and no lease ever (qits-3371): the state its hold is answered as it is, and its purge.
    */
   public static final String A_HELD_RELEASE_WORK_VOLUME = "a held release work volume";
+
+  /**
+   * {@link #A_RUNNING_RELEASE_LEASE}'s lease EXITED with code 137, OOM-killed (qits-3408): its
+   * container still on target {@code lab}, the runner connected and answering its docker frames
+   * ({@link #dockerAnswer}), so its step log reads one page ({@link #STEP_LOG}). Params as {@link
+   * #tenantLease}'s.
+   */
+  public static final String AN_EXITED_RELEASE_LEASE = "an exited release lease";
+
+  /** The one page {@link #dockerAnswer} answers a {@code LOG_PAGE} with: a step killed for memory. */
+  static final String STEP_LOG =
+      "2026-01-01T00:00:00.000000001Z [INFO] Building qits-system-service\n"
+          + "2026-01-01T00:01:30.000000000Z Killed\n";
 
   /** Target {@code lab}, its runner connected and served, no sign-in running (qits-1593). */
   public static final String A_CONNECTED_TARGET = "a connected target";
@@ -592,7 +605,7 @@ public class ProviderStates {
           SlotType.RELEASE,
           RELEASE_IMAGE,
           "rr-1-build",
-          "rr-1");
+          "rel-rr-1");
 
   public record Setup(Map<String, String> params, Set<String> uniqueTokens) {
     Setup(Map<String, String> params) {
@@ -674,6 +687,7 @@ public class ProviderStates {
     states.put(A_RUNNING_RELEASE_LEASE, () -> tenantLease(RELEASES, LeaseState.RUNNING));
     states.put(A_TARGET_OFFERING_RELEASE_MEMORY, () -> aTargetOfferingReleaseMemory(false));
     states.put(A_HELD_RELEASE_WORK_VOLUME, () -> aTargetOfferingReleaseMemory(true));
+    states.put(AN_EXITED_RELEASE_LEASE, this::anExitedReleaseLease);
     states.put(A_CONNECTED_TARGET, this::aConnectedTarget);
     states.put(A_CLAUDE_SIGN_IN_AWAITING_ITS_CODE, this::aClaudeSignInAwaitingItsCode);
     states.put(A_CONNECTED_TARGET_WITH_LEASES, this::aConnectedTargetWithLeases);
@@ -1270,6 +1284,28 @@ public class ProviderStates {
     return new Setup(params);
   }
 
+  /**
+   * {@link #AN_EXITED_RELEASE_LEASE}: the RELEASE tenant's lease EXITED 137 and OOM-killed after
+   * 90 s on {@code lab}, the runner dialled and answering for the lease's container.
+   */
+  private Setup anExitedReleaseLease() {
+    Setup setup = tenantLease(RELEASES, LeaseState.EXITED);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Lease lease = Lease.findById(UUID.fromString(LEASE_ID));
+              lease.startedAt = TargetRows.T0;
+              lease.endedAt = TargetRows.T0.plusSeconds(90);
+              lease.exitCode = 137;
+              lease.oomKilled = true;
+              lease.oomKills = 1L;
+              lease.oomEvents = 1L;
+            });
+    connectRunner(6);
+    runner.answering(ProviderStates::dockerAnswer);
+    return setup;
+  }
+
   /** {@link #AN_UNUSED_AGENT_WORK_VOLUME}: the AGENT tenant's ENDED lease, and its owner app as a param. */
   private Setup anUnusedAgentWorkVolume() {
     Map<String, String> params = new TreeMap<>(tenantLease(AGENTS, LeaseState.ENDED).params());
@@ -1536,8 +1572,8 @@ public class ProviderStates {
                       + volumeRoot + "\",\"Name\":\"" + LEASE_VOLUME + "\",\"Options\":null,"
                       + "\"Scope\":\"local\"}")
               : notFound(request, "volume", name);
-      // qits-3372's paged log read: no API of this service asks for it yet.
-      case LOG_PAGE -> notFound(request, "container", name);
+      // qits-3372's paged log read, which GET /leases/{id}/log-page asks for (qits-3408).
+      case LOG_PAGE -> container ? ok(request, STEP_LOG) : notFound(request, "container", name);
     };
   }
 

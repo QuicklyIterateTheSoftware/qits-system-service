@@ -156,7 +156,7 @@ class GoldenMasterRecordingTest {
             ProviderStates.A_HELD_RELEASE_WORK_VOLUME,
             "RELEASE",
             "rr-1-checkout",
-            "rr-1",
+            "rel-rr-1",
             ProviderStates.RELEASE_IMAGE,
             ",\"releaseMemory\":0"));
     all.add(
@@ -174,6 +174,20 @@ class GoldenMasterRecordingTest {
             "holdWorkVolume",
             "PUT",
             API + "/work-volumes/{workKey}",
+            200,
+            null,
+            BEARER));
+    // An exited step (qits-3408): its exit code and OOM kill on the lease and on its end, and its
+    // log read by its owner, page by page.
+    all.add(call(ProviderStates.AN_EXITED_RELEASE_LEASE, "getLease", "GET", LEASE, 200, null, BEARER));
+    all.add(
+        call(ProviderStates.AN_EXITED_RELEASE_LEASE, "endLease", "DELETE", LEASE, 200, null, BEARER));
+    all.add(
+        call(
+            ProviderStates.AN_EXITED_RELEASE_LEASE,
+            "leaseLogPage",
+            "GET",
+            LEASE + "/log-page",
             200,
             null,
             BEARER));

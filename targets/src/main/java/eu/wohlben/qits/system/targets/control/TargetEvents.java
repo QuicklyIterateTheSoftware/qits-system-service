@@ -81,7 +81,8 @@ public class TargetEvents {
                 lease.oomKills,
                 lease.oomScope(),
                 Instant.now())
-            .withTargetName(targetNameOf(lease.targetId)),
+            .withTargetName(targetNameOf(lease.targetId))
+            .withOomKilled(lease.oomKilled),
         project == null
             ? UnaryOperator.identity()
             : event ->

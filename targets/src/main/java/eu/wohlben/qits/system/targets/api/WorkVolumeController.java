@@ -77,7 +77,10 @@ public class WorkVolumeController {
       responseCode = "200",
       description = "Already held",
       content = @Content(schema = @Schema(implementation = TargetViews.WorkVolumeDto.class)))
-  @APIResponse(responseCode = "400", description = "A malformed work key")
+  @APIResponse(
+      responseCode = "400",
+      description =
+          "A malformed work key, or NOT_A_RELEASE_WORK_KEY: it does not start with rel- (qits-3408)")
   @APIResponse(responseCode = "403", description = "NOT_A_TENANT, or SLOT_TYPE_NOT_YOURS: not a RELEASE tenant")
   @APIResponse(
       responseCode = "409",

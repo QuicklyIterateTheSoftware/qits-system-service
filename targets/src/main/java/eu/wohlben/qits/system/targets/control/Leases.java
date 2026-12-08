@@ -277,6 +277,28 @@ public class Leases {
       throw TargetRefusal.badRequest(
           "A RELEASE lease needs a workKey: the work volume of its release request");
     }
+    requireReleaseWorkKey(request.workKey());
+  }
+
+  /** The prefix of every RELEASE work key (qits-3408): {@code rel-<request>}. */
+  public static final String RELEASE_WORK_KEY_PREFIX = "rel-";
+
+  /**
+   * 400 {@link TargetRefusal#NOT_A_RELEASE_WORK_KEY} unless {@code workKey} starts with {@value
+   * #RELEASE_WORK_KEY_PREFIX} and names something after it (qits-3408): the work key of a RELEASE
+   * lease and of a volume held with no lease.
+   */
+  public static void requireReleaseWorkKey(String workKey) {
+    if (workKey == null
+        || !workKey.startsWith(RELEASE_WORK_KEY_PREFIX)
+        || workKey.length() == RELEASE_WORK_KEY_PREFIX.length()) {
+      throw TargetRefusal.badRequest(
+          TargetRefusal.NOT_A_RELEASE_WORK_KEY,
+          "A release work key is "
+              + RELEASE_WORK_KEY_PREFIX
+              + "<request>, such as rel-qits-ci-rr-1; not "
+              + workKey);
+    }
   }
 
   /**
