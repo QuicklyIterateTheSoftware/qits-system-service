@@ -70,18 +70,25 @@ public class TargetFrames {
    * The {@code estate} frame for an estate the allocator read. {@code workVolume} is the lease's
    * WORK KEY: the runner derives {@code qits-system-runner-work-<workKey>-<id8>} itself, or mounts
    * {@code adopt.volume}, which an adopted lease carries for its whole life.
+   *
+   * <p>An {@code ENDED} entry carries no spec and no spec hash (qits-3371). The runner only removes
+   * its container, by the lease id, and the protocol allows both to be null there. A spec can be
+   * large: a release step's script is about 24 KB. Failed leases stay in the estate until their
+   * owner ends them, and with their specs ten of them filled the runner's 256 KiB message limit.
    */
   public Estate estate(TargetAllocation.EstateView view) {
     List<LeaseEntry> leases = new ArrayList<>();
     for (TargetAllocation.EstateEntry entry : view.leases()) {
       JsonNode adopt = LeaseSpecs.parse(entry.adopt());
+      DesiredState desired = DesiredState.valueOf(entry.desired());
+      boolean running = desired == DesiredState.RUNNING;
       leases.add(
           new LeaseEntry(
               entry.leaseId().toString(),
               SlotType.valueOf(entry.slotType().name()),
-              DesiredState.valueOf(entry.desired()),
-              entry.spec() == null ? null : spec(LeaseSpecs.parse(entry.spec())),
-              entry.specHash(),
+              desired,
+              running && entry.spec() != null ? spec(LeaseSpecs.parse(entry.spec())) : null,
+              running ? entry.specHash() : null,
               entry.workKey(),
               adopt == null
                   ? null

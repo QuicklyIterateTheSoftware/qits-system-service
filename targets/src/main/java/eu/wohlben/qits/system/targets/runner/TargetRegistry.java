@@ -47,6 +47,7 @@ import io.quarkus.websockets.next.WebSocketConnection;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -238,6 +239,9 @@ public class TargetRegistry implements TargetPresence {
     private volatile Instant heardAt = Instant.now();
     /** The probe image this connection's newest {@code ack} named; null for none. */
     private volatile String probeImage;
+
+    /** This connection's last {@code estate} was too large for the runner (qits-3371). */
+    private volatile boolean estateTooLarge;
 
     Session(Target target, WebSocketConnection connection, long order) {
       this.targetId = target.id;
@@ -1001,7 +1005,34 @@ public class TargetRegistry implements TargetPresence {
           "Could not read target %s's leases; no estate sent: %s", session.targetName, e.toString());
       return;
     }
+    warnIfTooLarge(session, estate);
     sendText(session, Estate.class.getSimpleName(), estate);
+  }
+
+  /**
+   * The largest text message a runner takes: Vert.x's default for its WebSocket client, which
+   * qits-runner-javalib keeps. The runner drops a larger message without a word and keeps the
+   * connection (qits-3371): its leases are then never started, and nothing says why.
+   */
+  static final int RUNNER_MESSAGE_LIMIT = 262_144;
+
+  /** Whether {@code text} is larger than a runner takes, counted in UTF-8 bytes as on the wire. */
+  static boolean tooLarge(String text) {
+    return text.getBytes(StandardCharsets.UTF_8).length > RUNNER_MESSAGE_LIMIT;
+  }
+
+  /** One WARN while a connection's estate is too large; again after it fits once more. */
+  private static void warnIfTooLarge(Session session, String estate) {
+    boolean tooLarge = tooLarge(estate);
+    if (tooLarge && !session.estateTooLarge) {
+      LOG.warnf(
+          "Target %s's estate is %d bytes, more than the %d its runner takes; the runner drops it"
+              + " and starts none of its leases",
+          session.targetName,
+          estate.getBytes(StandardCharsets.UTF_8).length,
+          RUNNER_MESSAGE_LIMIT);
+    }
+    session.estateTooLarge = tooLarge;
   }
 
   private void reAck(Session session) {
