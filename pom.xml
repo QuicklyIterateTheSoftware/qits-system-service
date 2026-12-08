@@ -123,7 +123,7 @@
         <!-- The qits-system-runner's own frames (qits-1481): SystemRunnerProtocol, SystemRunnerCodec
              and SystemRunnerBinary, whose VERSION is the runner image every target is pinned to.
              Published by qits-system-runner-daemon. -->
-        <qits.system-runner-protocol.version>2026.1208.63104</qits.system-runner-protocol.version>
+        <qits.system-runner-protocol.version>2026.1208.150251</qits.system-runner-protocol.version>
         <!-- THE LOGIN PROBE'S LAST-RESORT IMAGE (qits-1593): qits-workspace-daemon-protocol's
              WorkspaceImage carries the `qits/workspace` tag of the release that published it, so a
              brand-new target with no WORKSPACE or DESK lease yet can still be probed and sign in,
@@ -155,7 +155,7 @@
              shared golden-master reader from qits-integrations-quarkus, and the recorded answers of
              the one provider this service calls, qits-idp (OIDC discovery and JWKS). Exact pins. -->
         <qits.pact-consumer.version>2026.1205.2328</qits.pact-consumer.version>
-        <qits.idp-golden-masters.version>2026.1202.215958</qits.idp-golden-masters.version>
+        <qits.idp-golden-masters.version>2026.1208.153828</qits.idp-golden-masters.version>
         <!-- qits-projects' recorded answers, for contracts/ProjectsConsumerPactTest (qits-2907). -->
         <qits.projects-golden-masters.version>2026.1207.232039</qits.projects-golden-masters.version>
         <!-- The provider half: each consumer's pact, published as a jar holding
@@ -173,7 +173,7 @@
         <qits.agents-service-pacts-qits-system-service.version>2026.1207.152427</qits.agents-service-pacts-qits-system-service.version>
         <qits.platform-access-monorepo-pacts-qits-system-service.version>2026.1207.183012</qits.platform-access-monorepo-pacts-qits-system-service.version>
         <qits.ci-service-pacts-qits-system-service.version>2026.1205.221140</qits.ci-service-pacts-qits-system-service.version>
-        <qits.system-runner-daemon-pacts-qits-system-service.version>2026.1208.10736</qits.system-runner-daemon-pacts-qits-system-service.version>
+        <qits.system-runner-daemon-pacts-qits-system-service.version>2026.1208.150251</qits.system-runner-daemon-pacts-qits-system-service.version>
         <qits.workspaces-goservice-pacts-qits-system-service.version>2026.1208.95414</qits.workspaces-goservice-pacts-qits-system-service.version>
         <qits.projects-goservice-pacts-qits-system-service.version>2026.1208.102232</qits.projects-goservice-pacts-qits-system-service.version>
         <qits.release-service-pacts-qits-system-service.version>2026.1208.111303</qits.release-service-pacts-qits-system-service.version>
