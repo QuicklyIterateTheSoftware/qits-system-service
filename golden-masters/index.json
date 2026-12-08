@@ -3004,6 +3004,31 @@
             "strings": [],
             "listFilteredTo": null
           }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "releaseMemory": null
+          },
+          "status": 200,
+          "file": "a-target-offering-release-memory/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
         }
       ]
     },
@@ -3078,6 +3103,125 @@
               "$.createdAt"
             ],
             "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with a release lease",
+      "slug": "a-target-with-a-release-lease",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-with-a-release-lease/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTargetCapacity",
+          "method": "GET",
+          "path": "/system/api/targets/capacity",
+          "query": {
+            "slotType": "RELEASE"
+          },
+          "status": 200,
+          "file": "a-target-with-a-release-lease/getTargetCapacity.json",
+          "frozen": {
+            "ids": [
+              "$.targets[*].id"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "query": {
+            "targetId": "{targetId}"
+          },
+          "status": 200,
+          "file": "a-target-with-a-release-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].targetId"
+            ],
+            "instants": [
+              "$[*].requestedAt",
+              "$[*].grantedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "a-target-with-a-release-lease/listTargets.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].connectedSince",
+              "$[*].registeredAt",
+              "$[*].lastSeenAt",
+              "$[*].createdAt"
+            ],
+            "strings": [
+              "$[*].runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "releaseMemory": 9000
+          },
+          "status": 200,
+          "file": "a-target-with-a-release-lease/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3166,6 +3310,32 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with little memory",
+      "slug": "a-target-with-little-memory",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "releaseMemory": 8000
+          },
+          "status": 400,
+          "file": "a-target-with-little-memory/patchTarget.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
             "strings": [],
             "listFilteredTo": null
           }
