@@ -176,7 +176,7 @@
         <qits.ci-service-pacts-qits-system-service.version>2026.1205.221140</qits.ci-service-pacts-qits-system-service.version>
         <qits.system-runner-daemon-pacts-qits-system-service.version>2026.1208.10736</qits.system-runner-daemon-pacts-qits-system-service.version>
         <qits.workspaces-goservice-pacts-qits-system-service.version>2026.1208.95414</qits.workspaces-goservice-pacts-qits-system-service.version>
-        <qits.projects-goservice-pacts-qits-system-service.version>2026.1208.74929</qits.projects-goservice-pacts-qits-system-service.version>
+        <qits.projects-goservice-pacts-qits-system-service.version>2026.1208.102232</qits.projects-goservice-pacts-qits-system-service.version>
 
         <compiler-plugin.version>3.15.0</compiler-plugin.version>
         <surefire-plugin.version>3.5.4</surefire-plugin.version>
