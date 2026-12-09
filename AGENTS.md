@@ -167,8 +167,8 @@ takes `repository: {projectId, name}`; `Leases.requireRepository` refuses it on 
 no `.git`), and a `projectId` that is not the lease's own, or a lease with no project (403
 `REPOSITORY_NOT_IN_PROJECT`). That is the only wall: repository code is trusted. `lease.repository`
 (V26) keeps the name; `TargetAllocation.EstateEntry` carries it with the lease's `projectId`, and
-`TargetFrames` sends both as the protocol jar's `LeaseEntry.repository` once the pinned jar spells
-it (the runner releases first). The runner mounts `<projectId>/<name>.git/objects` of the mirror read-only at
+`TargetFrames.repository` sends both as the protocol jar's `LeaseEntry.repository` (a runner before
+it ignores the field). The runner mounts `<projectId>/<name>.git/objects` of the mirror read-only at
 `/qits-node-git/<projectId>/<name>.git/objects` (`QITS_NODE_GIT_OBJECTS`) when the mirror holds it;
 the preparer sees the whole mirror at `/qits-node-git` (`QITS_NODE_GIT_MIRROR`). The release
 checkout writes that path into its own store's `objects/info/alternates`. `ReleaseLeasesTest`

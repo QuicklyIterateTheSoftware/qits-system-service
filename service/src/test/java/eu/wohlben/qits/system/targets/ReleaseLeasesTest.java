@@ -14,6 +14,7 @@ import eu.wohlben.qits.system.targets.control.WorkVolumes;
 import eu.wohlben.qits.system.targets.entity.LeaseState;
 import eu.wohlben.qits.system.targets.entity.WorkVolume;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
+import eu.wohlben.qits.systemrunner.protocol.LeaseRepository;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -379,6 +380,17 @@ class ReleaseLeasesTest {
             .orElseThrow();
     assertEquals(project, entry.projectId());
     assertEquals("qits-ci-service", entry.repository());
+    Estate sent =
+        runner.await(
+            Estate.class,
+            e -> e.leases().stream().anyMatch(l -> l.leaseId().equals(lease.toString())));
+    assertEquals(
+        new LeaseRepository(project.toString(), "qits-ci-service"),
+        sent.leases().stream()
+            .filter(l -> l.leaseId().equals(lease.toString()))
+            .findFirst()
+            .orElseThrow()
+            .repository());
 
     UUID plain = build("rel-rr-9-build", "rel-rr-9", 0);
     service("dev-qits-release").get(LEASES + "/" + plain).then().body("repository", nullValue());

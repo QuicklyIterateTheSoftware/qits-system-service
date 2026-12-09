@@ -10,6 +10,7 @@ import eu.wohlben.qits.systemrunner.protocol.Adopt;
 import eu.wohlben.qits.systemrunner.protocol.DesiredState;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
 import eu.wohlben.qits.systemrunner.protocol.LeaseEntry;
+import eu.wohlben.qits.systemrunner.protocol.LeaseRepository;
 import eu.wohlben.qits.systemrunner.protocol.LeaseSpec;
 import eu.wohlben.qits.systemrunner.protocol.Limits;
 import eu.wohlben.qits.systemrunner.protocol.SlotType;
@@ -95,10 +96,30 @@ public class TargetFrames {
                   : new Adopt(text(adopt, "container"), text(adopt, "volume")),
               entry.generation(),
               running ? entry.memory() : null,
-              entry.role()));
+              entry.role(),
+              repository(entry)));
     }
     return new Estate(
         leases, view.purges(), new ArrayList<>(view.warmImages()), new ArrayList<>(view.workVolumes()));
+  }
+
+  /**
+   * A RELEASE lease's repository as the protocol's {@link LeaseRepository} (qits-3545): the lease's
+   * own project and the name {@code Leases.requireRepository} checked. Null on any other type,
+   * without both, or for one the protocol cannot hold: the lease then runs without the mirror's
+   * objects, and the estate still goes out.
+   */
+  static LeaseRepository repository(TargetAllocation.EstateEntry entry) {
+    if (entry.slotType() != eu.wohlben.qits.system.targets.entity.SlotType.RELEASE
+        || entry.projectId() == null
+        || entry.repository() == null) {
+      return null;
+    }
+    try {
+      return new LeaseRepository(entry.projectId().toString(), entry.repository());
+    } catch (IllegalArgumentException unheld) {
+      return null;
+    }
   }
 
   /**
