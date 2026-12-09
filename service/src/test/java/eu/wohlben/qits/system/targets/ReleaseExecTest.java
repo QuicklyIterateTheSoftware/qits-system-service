@@ -1,0 +1,689 @@
+package eu.wohlben.qits.system.targets;
+
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import eu.wohlben.qits.runner.protocol.Ack;
+import eu.wohlben.qits.system.targets.control.Leases;
+import eu.wohlben.qits.system.targets.control.ReleasePreparers;
+import eu.wohlben.qits.system.targets.entity.Lease;
+import eu.wohlben.qits.system.targets.entity.LeaseExec;
+import eu.wohlben.qits.system.targets.entity.LeaseState;
+import eu.wohlben.qits.system.targets.entity.ReleasePreparer;
+import eu.wohlben.qits.system.targets.entity.SlotType;
+import eu.wohlben.qits.system.targets.entity.Target;
+import eu.wohlben.qits.systemrunner.protocol.DockerStatus;
+import eu.wohlben.qits.systemrunner.protocol.Estate;
+import eu.wohlben.qits.systemrunner.protocol.Exec;
+import eu.wohlben.qits.systemrunner.protocol.ExecOp;
+import eu.wohlben.qits.systemrunner.protocol.ExecReport;
+import eu.wohlben.qits.systemrunner.protocol.ExecResult;
+import eu.wohlben.qits.systemrunner.protocol.ExecState;
+import eu.wohlben.qits.systemrunner.protocol.LeaseReport;
+import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.test.common.http.TestHTTPResource;
+import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
+import jakarta.inject.Inject;
+import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * qits-3601 through the APIs: commands in a RELEASE lease, its memory resized in place, and the
+ * standing release preparer on each target that offers release memory.
+ */
+@QuarkusTest
+class ReleaseExecTest {
+
+  private static final String LEASES = "/system/api/leases";
+  private static final String PREPARER = "/system/api/release-preparer";
+  private static final String IMAGE = "registry.qits.wohlben.eu/qits/build-images/maven:2026.1";
+  private static final long GIB = 1024L * 1024 * 1024;
+
+  @Inject ContractBearers bearers;
+
+  @Inject ReleasePreparers preparers;
+
+  @Inject Leases leases;
+
+  @TestHTTPResource("/")
+  URI base;
+
+  private UUID target;
+
+  private FakeTargetRunner runner;
+
+  @BeforeEach
+  void clean() {
+    TargetRows.clear();
+    bearers.reset();
+    target = UUID.randomUUID();
+    TargetRows.target(target, "lab", 4, "client-lab", false);
+    TargetRows.memory(target, 16 * GIB, null);
+    offer(target, 1000);
+    bearers.grant("Bearer runner-lab", "client-lab", "qits:target-runner");
+  }
+
+  @AfterEach
+  void disarm() {
+    if (runner != null) {
+      runner.close();
+      runner = null;
+    }
+    bearers.reset();
+  }
+
+  private void connect() throws InterruptedException {
+    runner = FakeTargetRunner.dial(base, "Bearer runner-lab");
+    runner.hello(4, "qits-system-runner-dot-claude-lab");
+    runner.await(Ack.class);
+    runner.await(Estate.class);
+  }
+
+  private static void offer(UUID id, int mb) {
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Target row = Target.findById(id);
+              row.maxReleaseMemory = mb;
+            });
+  }
+
+  private static RequestSpecification release() {
+    return given().header("Authorization", ContractBearers.bearer("dev-qits-release", "qits:system"));
+  }
+
+  private static RequestSpecification other() {
+    return given().header("Authorization", ContractBearers.bearer("dev-qits-ci", "qits:system"));
+  }
+
+  private static RequestSpecification operator() {
+    return given().header("Authorization", ContractBearers.bearer("an-operator", "qits:admin"));
+  }
+
+  private static <T> CompletableFuture<T> async(Supplier<T> call) {
+    return CompletableFuture.supplyAsync(call);
+  }
+
+  private static void await(BooleanSupplier condition, String what) throws InterruptedException {
+    long deadline = System.currentTimeMillis() + 20_000;
+    while (System.currentTimeMillis() < deadline) {
+      if (condition.getAsBoolean()) {
+        return;
+      }
+      Thread.sleep(50);
+    }
+    throw new AssertionError("never: " + what);
+  }
+
+  /** A RUNNING RELEASE lease of qits-release on {@code lab} holding {@code mb}. */
+  private UUID running(int mb, String workKey) {
+    UUID id = UUID.randomUUID();
+    TargetRows.lease(id, SlotType.RELEASE, "qits-release", "rr-1-" + id, LeaseState.RUNNING, target);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Lease lease = Lease.findById(id);
+              lease.releaseMemory = mb;
+              lease.workKey = workKey;
+            });
+    return id;
+  }
+
+  private UUID preparerLease() {
+    UUID id = running(0, null);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Lease lease = Lease.findById(id);
+              lease.role = Lease.PREPARER;
+              lease.ownerRef = ReleasePreparers.OWNER_REF_PREFIX + target;
+            });
+    return id;
+  }
+
+  private static Response start(UUID lease, String body) {
+    return release().contentType("application/json").body(body).post(LEASES + "/" + lease + "/execs");
+  }
+
+  private void answer(Exec request, DockerStatus status, String detail) {
+    runner.send(new ExecResult(request.requestId(), status, detail, null, null, false, List.of()));
+  }
+
+  private UUID startedOk(UUID lease, String body) throws Exception {
+    CompletableFuture<Response> call = async(() -> start(lease, body));
+    Exec frame = runner.await(Exec.class, e -> e.op() == ExecOp.START);
+    answer(frame, DockerStatus.OK, null);
+    Response response = call.get();
+    response.then().statusCode(201).body("state", equalTo("RUNNING")).body("startedAt", notNullValue());
+    return UUID.fromString(response.path("id"));
+  }
+
+  private static LeaseExec row(UUID id) {
+    return QuarkusTransaction.requiringNew().call(() -> LeaseExec.findById(id));
+  }
+
+  // --- commands ----------------------------------------------------------------------------------
+
+  @Test
+  void aCommandStartsWithItsEnvironmentOnTheWireOnlyAndReadsBackWithoutIt() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    CompletableFuture<Response> call =
+        async(
+            () ->
+                start(
+                    lease,
+                    "{\"script\":\"mvn verify\",\"env\":{\"MAVEN_OPTS\":\"-Xmx1g\"},"
+                        + "\"workdir\":\"/workspace/app\"}"));
+    Exec frame = runner.await(Exec.class, e -> e.op() == ExecOp.START);
+    assertEquals(lease.toString(), frame.leaseId());
+    assertEquals("rel-rr-1", frame.workKey());
+    assertEquals(Map.of("MAVEN_OPTS", "-Xmx1g"), frame.env());
+    assertEquals("/workspace/app", frame.workdir());
+    assertEquals("/bin/sh", frame.argv().get(0));
+    assertEquals("mvn verify", frame.argv().get(4));
+    answer(frame, DockerStatus.OK, null);
+    Response started = call.get();
+    started
+        .then()
+        .statusCode(201)
+        .body("envKeys", equalTo(List.of("MAVEN_OPTS")))
+        .body("workKey", equalTo("rel-rr-1"))
+        .body("argv[3]", equalTo("qits-step"));
+    assertFalse(started.asString().contains("-Xmx1g"), started.asString());
+    assertEquals(frame.execId(), started.path("id"));
+    LeaseExec stored = row(UUID.fromString(frame.execId()));
+    assertFalse(stored.envKeys.contains("Xmx"), stored.envKeys);
+    assertFalse(stored.secretEnv);
+  }
+
+  @Test
+  void aRequestsOwnLeaseTakesASecretButNoOtherRequestsKey() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    UUID secret = startedOk(lease, "{\"argv\":[\"true\"],\"env\":{\"QITS_TOKEN\":\"t\"}}");
+    assertTrue(row(secret).secretEnv);
+    start(lease, "{\"argv\":[\"true\"],\"workKey\":\"rel-rr-2\"}").then().statusCode(400);
+    assertEquals(1L, QuarkusTransaction.requiringNew().call(() -> LeaseExec.count()));
+  }
+
+  @Test
+  void aMalformedStartIsRefusedBeforeAnythingIsWritten() throws Exception {
+    UUID lease = running(0, "rel-rr-1");
+    for (String body :
+        List.of(
+            "{}",
+            "{\"argv\":[\"a\"],\"script\":\"b\"}",
+            "{\"argv\":[]}",
+            "{\"script\":\"  \"}",
+            "{\"argv\":[\"a\",null]}",
+            "{\"argv\":[\"a\\u0000b\"]}",
+            "{\"argv\":[\"" + "x".repeat(eu.wohlben.qits.system.targets.runner.LeaseCommands.MAX_BYTES + 1) + "\"]}",
+            "{\"argv\":[\"a\"],\"env\":{\"1BAD\":\"v\"}}",
+            "{\"argv\":[\"a\"],\"env\":{\"OK\":null}}",
+            "{\"argv\":[\"a\"],\"env\":{\"OK\":\"a\\u0000\"}}",
+            "{\"argv\":[\"a\"],\"env\":{\"OK\":\"" + "x".repeat(eu.wohlben.qits.system.targets.runner.LeaseCommands.MAX_BYTES + 1) + "\"}}",
+            "{\"argv\":[\"a\"],\"workdir\":\"relative\"}")) {
+      start(lease, body).then().statusCode(400);
+    }
+    StringBuilder many = new StringBuilder("{\"argv\":[\"a\"],\"env\":{");
+    for (int i = 0; i <= eu.wohlben.qits.system.targets.runner.LeaseCommands.MAX_ENV; i++) {
+      many.append(i == 0 ? "" : ",").append("\"K").append(i).append("\":\"v\"");
+    }
+    start(lease, many + "}}").then().statusCode(400);
+    release().contentType("application/json").post(LEASES + "/" + lease + "/execs").then().statusCode(400);
+    assertEquals(0L, QuarkusTransaction.requiringNew().call(() -> LeaseExec.count()));
+  }
+
+  @Test
+  void onlyTheOwnerStartsAndOnlyInARunningReleaseLease() throws Exception {
+    UUID lease = running(0, "rel-rr-1");
+    other()
+        .contentType("application/json")
+        .body("{\"argv\":[\"true\"]}")
+        .post(LEASES + "/" + lease + "/execs")
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("NOT_YOUR_LEASE"));
+    start(UUID.randomUUID(), "{\"argv\":[\"true\"]}").then().statusCode(404);
+    UUID ci = UUID.randomUUID();
+    TargetRows.lease(ci, SlotType.CI, "qits-release", "ci-1", LeaseState.RUNNING, target);
+    start(ci, "{\"argv\":[\"true\"]}").then().statusCode(409).body("code", equalTo("NOT_A_RELEASE_LEASE"));
+    UUID queued = UUID.randomUUID();
+    TargetRows.lease(queued, SlotType.RELEASE, "qits-release", "q-1", LeaseState.QUEUED, null);
+    start(queued, "{\"argv\":[\"true\"]}").then().statusCode(409).body("code", equalTo("LEASE_NOT_RUNNING"));
+  }
+
+  @Test
+  void aRunnerThatIsNotConnectedOrRefusesLeavesAFailedCommand() throws Exception {
+    UUID lease = running(0, "rel-rr-1");
+    start(lease, "{\"argv\":[\"true\"]}")
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("TARGET_UNAVAILABLE"));
+    connect();
+    CompletableFuture<Response> refused = async(() -> start(lease, "{\"argv\":[\"true\"]}"));
+    answer(runner.await(Exec.class, e -> e.op() == ExecOp.START), DockerStatus.REFUSED, "no such user");
+    refused.get().then().statusCode(409).body("code", equalTo("EXEC_REFUSED"));
+    CompletableFuture<Response> gone = async(() -> start(lease, "{\"argv\":[\"true\"]}"));
+    answer(runner.await(Exec.class, e -> e.op() == ExecOp.START), DockerStatus.NOT_FOUND, "no container");
+    gone.get().then().statusCode(409).body("code", equalTo("LEASE_NOT_RUNNING"));
+    CompletableFuture<Response> failed = async(() -> start(lease, "{\"argv\":[\"true\"]}"));
+    answer(runner.await(Exec.class, e -> e.op() == ExecOp.START), DockerStatus.FAILED, "docker died");
+    failed.get().then().statusCode(502).body("code", equalTo("DOCKER_FAILED"));
+    List<LeaseExec> rows = QuarkusTransaction.requiringNew().call(() -> LeaseExec.<LeaseExec>listAll());
+    assertEquals(4, rows.size());
+    assertTrue(rows.stream().allMatch(r -> r.state.equals(LeaseExec.FAILED) && r.endedAt != null));
+  }
+
+  @Test
+  void aStartTheRunnerNeverAnswersIsA504AndReadsAsRunning() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    Response late = start(lease, "{\"argv\":[\"true\"]}");
+    late.then().statusCode(504).body("code", equalTo("DOCKER_TIMEOUT")).body("message", containsString("may run"));
+    LeaseExec only = QuarkusTransaction.requiringNew().call(() -> LeaseExec.<LeaseExec>listAll().get(0));
+    assertEquals(LeaseExec.RUNNING, only.state);
+    assertTrue(only.startedAt != null);
+  }
+
+  @Test
+  void aLeaseRunsAtMostFourCommandsAndAPreparerOneForEachRequest() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    for (int i = 0; i < 4; i++) {
+      startedOk(lease, "{\"argv\":[\"sleep\",\"9\"]}");
+    }
+    start(lease, "{\"argv\":[\"true\"]}").then().statusCode(409).body("code", equalTo("EXEC_LIMIT"));
+
+    UUID preparer = preparerLease();
+    startedOk(preparer, "{\"argv\":[\"git\",\"fetch\"],\"workKey\":\"rel-rr-1\",\"env\":{\"QITS_TOKEN\":\"t\"}}");
+    start(preparer, "{\"argv\":[\"true\"],\"workKey\":\"rel-rr-1\"}")
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("EXEC_BUSY"));
+    startedOk(preparer, "{\"argv\":[\"true\"]}");
+    start(preparer, "{\"argv\":[\"true\"]}").then().statusCode(409).body("code", equalTo("EXEC_BUSY"));
+    startedOk(preparer, "{\"argv\":[\"true\"],\"workKey\":\"rel-rr-2\"}");
+    start(preparer, "{\"argv\":[\"true\"],\"workKey\":\"nope\"}").then().statusCode(400);
+    startedOk(preparer, "{\"argv\":[\"true\"],\"workKey\":\"rel-rr-3\"}");
+    start(preparer, "{\"argv\":[\"true\"],\"workKey\":\"rel-rr-4\"}")
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("EXEC_LIMIT"));
+    LeaseExec secret =
+        QuarkusTransaction.requiringNew()
+            .call(() -> LeaseExec.<LeaseExec>find("workKey = ?1 and leaseId = ?2", "rel-rr-1", preparer).firstResult());
+    assertTrue(secret.secretEnv);
+  }
+
+  @Test
+  void readsRefreshFromTheRunnerAndAMissingCommandFails() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    UUID a = startedOk(lease, "{\"argv\":[\"a\"]}");
+    UUID b = startedOk(lease, "{\"argv\":[\"b\"]}");
+    CompletableFuture<Response> list =
+        async(() -> release().get(LEASES + "/" + lease + "/execs"));
+    Exec states = runner.await(Exec.class, e -> e.op() == ExecOp.STATES);
+    assertEquals(List.of(a.toString(), b.toString()).stream().sorted().toList(), states.execIds().stream().sorted().toList());
+    runner.send(
+        new ExecResult(
+            states.requestId(),
+            DockerStatus.OK,
+            null,
+            null,
+            null,
+            false,
+            List.of(new ExecReport(a.toString(), ExecState.EXITED, 137, true, null))));
+    list.get()
+        .then()
+        .statusCode(200)
+        .body("", hasSize(2))
+        .body("find { it.id == '" + a + "' }.state", equalTo("EXITED"))
+        .body("find { it.id == '" + a + "' }.exitCode", equalTo(137))
+        .body("find { it.id == '" + a + "' }.oomKilled", equalTo(true))
+        .body("find { it.id == '" + b + "' }.state", equalTo("FAILED"));
+    // nothing runs: a read asks the runner nothing
+    release().get(LEASES + "/" + lease + "/execs/" + a).then().statusCode(200).body("state", equalTo("EXITED"));
+    release().get(LEASES + "/" + lease + "/execs/" + UUID.randomUUID()).then().statusCode(404).body("code", equalTo("NO_SUCH_EXEC"));
+    release().get(LEASES + "/" + lease + "/execs/not-a-uuid").then().statusCode(404);
+    UUID otherLease = running(0, "rel-rr-2");
+    release().get(LEASES + "/" + otherLease + "/execs/" + a).then().statusCode(404);
+  }
+
+  @Test
+  void aRunnerThatDoesNotAnswerTheStatesChangesNothing() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    UUID a = startedOk(lease, "{\"argv\":[\"a\"]}");
+    CompletableFuture<Response> read = async(() -> release().get(LEASES + "/" + lease + "/execs/" + a));
+    answer(runner.await(Exec.class, e -> e.op() == ExecOp.STATES), DockerStatus.FAILED, "docker died");
+    read.get().then().statusCode(200).body("state", equalTo("RUNNING"));
+  }
+
+  @Test
+  void aCommandOfALeaseThatStoppedRunningFails() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    UUID a = startedOk(lease, "{\"argv\":[\"a\"]}");
+    QuarkusTransaction.requiringNew().run(() -> Lease.<Lease>findById(lease).state = LeaseState.EXITED);
+    release()
+        .get(LEASES + "/" + lease + "/execs")
+        .then()
+        .statusCode(200)
+        .body("[0].state", equalTo("FAILED"))
+        .body("[0].detail", containsString("EXITED"));
+    release()
+        .get(LEASES + "/" + lease + "/execs/" + a + "/log-page")
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("LEASE_NOT_RUNNING"));
+  }
+
+  @Test
+  void anUnconfirmedStartFailsOnlyOnceItIsOld() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    UUID fresh = UUID.randomUUID();
+    UUID old = UUID.randomUUID();
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              for (UUID id : List.of(fresh, old)) {
+                LeaseExec row = new LeaseExec();
+                row.id = id;
+                row.leaseId = lease;
+                row.argv = "[\"a\"]";
+                row.envKeys = "[]";
+                row.secretEnv = false;
+                row.state = LeaseExec.RUNNING;
+                row.createdAt = id == old ? Instant.now().minusSeconds(600) : Instant.now();
+                row.persist();
+              }
+            });
+    release().get(LEASES + "/" + lease + "/execs").then().statusCode(200);
+    assertEquals(LeaseExec.RUNNING, row(fresh).state);
+    assertEquals(LeaseExec.FAILED, row(old).state);
+  }
+
+  @Test
+  void aCancelReachesTheRunnerAndAnEndedCommandIsAnsweredAsItIs() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    UUID a = startedOk(lease, "{\"argv\":[\"a\"]}");
+    other().post(LEASES + "/" + lease + "/execs/" + a + "/cancel").then().statusCode(403);
+    CompletableFuture<Response> cancel =
+        async(() -> release().post(LEASES + "/" + lease + "/execs/" + a + "/cancel"));
+    Exec states = runner.await(Exec.class, e -> e.op() == ExecOp.STATES);
+    runner.send(
+        new ExecResult(
+            states.requestId(), DockerStatus.OK, null, null, null, false,
+            List.of(new ExecReport(a.toString(), ExecState.RUNNING, null, null, null))));
+    Exec frame = runner.await(Exec.class, e -> e.op() == ExecOp.CANCEL);
+    assertEquals(a.toString(), frame.execId());
+    runner.send(
+        new ExecResult(
+            frame.requestId(), DockerStatus.OK, null, null, null, false,
+            List.of(new ExecReport(a.toString(), ExecState.CANCELLED, 143, false, null))));
+    cancel.get().then().statusCode(200).body("state", equalTo("CANCELLED")).body("endedAt", notNullValue());
+    release().post(LEASES + "/" + lease + "/execs/" + a + "/cancel").then().statusCode(200).body("state", equalTo("CANCELLED"));
+
+    UUID b = startedOk(lease, "{\"argv\":[\"b\"]}");
+    runner.answeringExec(
+        e -> e.op() == ExecOp.STATES
+            ? new ExecResult(e.requestId(), DockerStatus.OK, null, null, null, false,
+                List.of(new ExecReport(b.toString(), ExecState.RUNNING, null, null, null)))
+            : e.op() == ExecOp.CANCEL
+                ? new ExecResult(e.requestId(), DockerStatus.OK, null, null, null, false, List.of())
+                : null);
+    release().post(LEASES + "/" + lease + "/execs/" + b + "/cancel").then().statusCode(200).body("state", equalTo("RUNNING"));
+    runner.answeringExec(
+        e -> e.op() == ExecOp.STATES
+            ? new ExecResult(e.requestId(), DockerStatus.OK, null, null, null, false,
+                List.of(new ExecReport(b.toString(), ExecState.RUNNING, null, null, null)))
+            : new ExecResult(e.requestId(), DockerStatus.NOT_FOUND, "gone", null, null, false, List.of()));
+    release().post(LEASES + "/" + lease + "/execs/" + b + "/cancel").then().statusCode(404).body("code", equalTo("NO_SUCH_EXEC"));
+    runner.answeringExec(null);
+  }
+
+  @Test
+  void aLogPageCarriesWhetherTheCommandHadASecretAndAWithheldOneIsA409() throws Exception {
+    connect();
+    UUID preparer = preparerLease();
+    UUID a = startedOk(preparer, "{\"argv\":[\"a\"],\"env\":{\"QITS_TOKEN\":\"t\"}}");
+    CompletableFuture<Response> page =
+        async(() -> operator().get(LEASES + "/" + preparer + "/execs/" + a + "/log-page?cursor=5"));
+    Exec frame = runner.await(Exec.class, e -> e.op() == ExecOp.LOG_PAGE);
+    assertEquals(5L, frame.offset());
+    assertEquals(Boolean.TRUE, frame.secretEnv());
+    runner.send(new ExecResult(frame.requestId(), DockerStatus.OK, null, "line ***\n", 14L, true, List.of()));
+    page.get()
+        .then()
+        .statusCode(200)
+        .body("execId", equalTo(a.toString()))
+        .body("text", equalTo("line ***\n"))
+        .body("cursor", equalTo(14))
+        .body("truncated", equalTo(true));
+
+    CompletableFuture<Response> withheld =
+        async(() -> release().get(LEASES + "/" + preparer + "/execs/" + a + "/log-page"));
+    Exec second = runner.await(Exec.class, e -> e.op() == ExecOp.LOG_PAGE && e.offset() == 0L);
+    runner.send(new ExecResult(second.requestId(), DockerStatus.REFUSED, "the log is withheld", null, null, false, List.of()));
+    withheld.get().then().statusCode(409).body("code", equalTo("EXEC_LOG_WITHHELD"));
+
+    CompletableFuture<Response> refused =
+        async(() -> release().get(LEASES + "/" + preparer + "/execs/" + a + "/log-page?cursor=1"));
+    Exec third = runner.await(Exec.class, e -> e.op() == ExecOp.LOG_PAGE && e.offset() == 1L);
+    runner.send(new ExecResult(third.requestId(), DockerStatus.REFUSED, "other", null, null, false, List.of()));
+    refused.get().then().statusCode(409).body("code", equalTo("EXEC_REFUSED"));
+
+    CompletableFuture<Response> empty =
+        async(() -> release().get(LEASES + "/" + preparer + "/execs/" + a + "/log-page?cursor=2"));
+    Exec fourth = runner.await(Exec.class, e -> e.op() == ExecOp.LOG_PAGE && e.offset() == 2L);
+    runner.send(new ExecResult(fourth.requestId(), DockerStatus.OK, null, "", null, false, List.of()));
+    empty.get().then().statusCode(200).body("cursor", equalTo(2)).body("truncated", equalTo(false));
+
+    release().get(LEASES + "/" + preparer + "/execs/" + a + "/log-page?cursor=-1").then().statusCode(400);
+    release().get(LEASES + "/" + preparer + "/execs/" + a + "/log-page?cursor=x").then().statusCode(400);
+    other().get(LEASES + "/" + preparer + "/execs/" + a + "/log-page").then().statusCode(404);
+    other().get(LEASES + "/" + preparer + "/execs").then().statusCode(404);
+    release().get(LEASES + "/" + UUID.randomUUID() + "/execs").then().statusCode(404);
+  }
+
+  // --- resize ------------------------------------------------------------------------------------
+
+  @Test
+  void aShrinkAppliesAtOnceAndAGrowthWaitsRunningUntilThereIsRoom() throws Exception {
+    connect();
+    UUID big = running(600, "rel-rr-1");
+    UUID small = running(0, "rel-rr-2");
+    resize(small, 600)
+        .then()
+        .statusCode(200)
+        .body("state", equalTo("RUNNING"))
+        .body("releaseMemory", equalTo(0))
+        .body("releaseMemoryRequested", equalTo(600));
+    await(() -> String.valueOf(TargetRows.reload(small).detail).startsWith("waits to grow"), "the growth waits");
+    resize(small, 700).then().statusCode(200).body("releaseMemoryRequested", equalTo(700));
+    resize(small, 600).then().statusCode(200).body("releaseMemoryRequested", equalTo(600));
+    resize(big, 400).then().statusCode(200).body("releaseMemory", equalTo(400)).body("releaseMemoryRequested", nullValue());
+    await(() -> Integer.valueOf(600).equals(TargetRows.reload(small).releaseMemory), "the growth is granted");
+    Lease grown = TargetRows.reload(small);
+    assertNull(grown.releaseMemoryRequested);
+    assertNull(grown.detail);
+    Estate estate =
+        runner.await(
+            Estate.class,
+            e -> e.leases().stream().anyMatch(l -> l.leaseId().equals(small.toString()) && "600m".equals(l.memory())));
+    assertEquals(
+        "400m",
+        estate.leases().stream().filter(l -> l.leaseId().equals(big.toString())).findFirst().orElseThrow().memory());
+    operator().get("/system/api/targets/" + target).then().statusCode(200).body(containsString("1000"));
+  }
+
+  @Test
+  void aShrinkDropsAWaitingGrowthAndAZeroLeaseGetsTheCheckoutLimit() throws Exception {
+    connect();
+    running(1000, "rel-rr-1");
+    UUID small = running(100, "rel-rr-2");
+    resize(small, 500).then().statusCode(200).body("releaseMemoryRequested", equalTo(500));
+    await(() -> String.valueOf(TargetRows.reload(small).detail).startsWith("waits to grow"), "the growth waits");
+    resize(small, 0).then().statusCode(200).body("releaseMemory", equalTo(0)).body("releaseMemoryRequested", nullValue());
+    assertNull(TargetRows.reload(small).detail);
+    runner.await(
+        Estate.class,
+        e -> e.leases().stream().anyMatch(l -> l.leaseId().equals(small.toString()) && "1g".equals(l.memory())));
+  }
+
+  @Test
+  void aQueuedLeaseIsSimplyAskedForTheNewSize() {
+    UUID queued = UUID.randomUUID();
+    TargetRows.lease(queued, SlotType.RELEASE, "qits-release", "q-1", LeaseState.QUEUED, null);
+    offer(target, 0);
+    resize(queued, 300).then().statusCode(200).body("state", equalTo("QUEUED")).body("releaseMemory", equalTo(300));
+    assertTrue(TargetRows.reload(queued).spec.contains("300m"), TargetRows.reload(queued).spec);
+  }
+
+  @Test
+  void aResizeIsRefusedWhereItMeansNothing() {
+    UUID lease = running(0, "rel-rr-1");
+    resize(lease, -1).then().statusCode(400);
+    release().contentType("application/json").body("{}").put(LEASES + "/" + lease + "/memory").then().statusCode(400);
+    other().contentType("application/json").body("{\"memoryMb\":1}").put(LEASES + "/" + lease + "/memory").then().statusCode(403);
+    resize(UUID.randomUUID(), 1).then().statusCode(404);
+    UUID ci = UUID.randomUUID();
+    TargetRows.lease(ci, SlotType.CI, "qits-release", "ci-1", LeaseState.RUNNING, target);
+    resize(ci, 1).then().statusCode(409).body("code", equalTo("NOT_A_RELEASE_LEASE"));
+    UUID exited = UUID.randomUUID();
+    TargetRows.lease(exited, SlotType.RELEASE, "qits-release", "x-1", LeaseState.EXITED, target);
+    resize(exited, 1).then().statusCode(409).body("code", equalTo("LEASE_NOT_RUNNING"));
+    UUID preparer = preparerLease();
+    resize(preparer, 1).then().statusCode(409).body("code", equalTo("LEASE_IS_PREPARER"));
+    release()
+        .contentType("application/json")
+        .body("{\"spec\":{\"image\":\"" + IMAGE + "\"}}")
+        .put(LEASES + "/" + preparer + "/spec")
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("LEASE_IS_PREPARER"));
+  }
+
+  @Test
+  void theRunnersAppliedLimitIsRecorded() throws Exception {
+    connect();
+    UUID lease = running(0, "rel-rr-1");
+    runner.inventory(
+        List.of(new LeaseReport(lease.toString(), eu.wohlben.qits.systemrunner.protocol.LeaseState.RUNNING,
+            null, null, null, null, null, null, null, List.of(), false, 1024L * 1024 * 1024)),
+        List.of());
+    await(() -> Long.valueOf(GIB).equals(TargetRows.reload(lease).memoryLimitBytes), "the limit is recorded");
+    release().get(LEASES + "/" + lease).then().statusCode(200).body("memoryLimitBytes", equalTo((int) GIB));
+  }
+
+  private static Response resize(UUID lease, int mb) {
+    return release()
+        .contentType("application/json")
+        .body("{\"memoryMb\":" + mb + "}")
+        .put(LEASES + "/" + lease + "/memory");
+  }
+
+  // --- the preparer ------------------------------------------------------------------------------
+
+  private static Response putPreparer(String image) {
+    return release()
+        .contentType("application/json")
+        .body("{\"spec\":{\"image\":\"" + image + "\",\"user\":\"1001\",\"env\":{\"QITS_TOKEN\":\"s\"},"
+            + "\"limits\":{\"memory\":\"64g\"}}}")
+        .put(PREPARER);
+  }
+
+  @Test
+  void onePreparerStandsOnEachTargetThatOffersReleaseMemory() throws Exception {
+    UUID none = UUID.randomUUID();
+    TargetRows.target(none, "none", 4, null, false);
+    putPreparer(IMAGE)
+        .then()
+        .statusCode(200)
+        .body("ownerApp", equalTo("qits-release"))
+        .body("spec.limits.memory", equalTo("6144m"))
+        .body("spec.env.QITS_TOKEN", equalTo("<redacted>"))
+        .body("leases", hasSize(1))
+        .body("leases[0].role", equalTo("PREPARER"))
+        .body("leases[0].ownerRef", equalTo("preparer-" + target))
+        .body("leases[0].releaseMemory", equalTo(0));
+    connect();
+    UUID lease = UUID.fromString(release().get(PREPARER).path("leases[0].id"));
+    await(() -> TargetRows.reload(lease).state == LeaseState.GRANTED, "the preparer is granted");
+    Estate estate =
+        runner.await(Estate.class, e -> e.leases().stream().anyMatch(l -> l.leaseId().equals(lease.toString())));
+    var entry = estate.leases().stream().filter(l -> l.leaseId().equals(lease.toString())).findFirst().orElseThrow();
+    assertEquals("PREPARER", entry.role());
+    assertNull(entry.memory());
+    assertTrue(entry.spec().toString().contains("6144m"), entry.spec().toString());
+    assertEquals(0, preparers.reconcile().make().size());
+    given().header("Authorization", ContractBearers.bearer("an-agent", "qits:agent")).get(PREPARER).then().statusCode(200);
+
+    // a new spec replaces it: ended now, made again once it ENDED
+    putPreparer(IMAGE.replace("2026.1", "2026.2")).then().statusCode(200);
+    assertEquals(LeaseState.ENDING, TargetRows.reload(lease).state);
+    QuarkusTransaction.requiringNew().run(() -> Lease.<Lease>findById(lease).state = LeaseState.ENDED);
+    assertEquals(1, preparers.reconcile().make().size());
+
+    // one that EXITED is ended and made again
+    UUID second = UUID.fromString(release().get(PREPARER).path("leases[0].id"));
+    QuarkusTransaction.requiringNew().run(() -> Lease.<Lease>findById(second).state = LeaseState.EXITED);
+    assertEquals(1, preparers.reconcile().end().size());
+
+    // a target that stops offering loses it; no spec, no preparers
+    offer(target, 0);
+    release().delete(PREPARER).then().statusCode(200).body("ownerApp", nullValue());
+    release().delete(PREPARER).then().statusCode(200);
+    assertTrue(preparers.reconcile().end().isEmpty());
+  }
+
+  @Test
+  void thePreparerIsItsOwnersAndAnAbandonSparesIt() throws Exception {
+    other().contentType("application/json").body("{\"spec\":{\"image\":\"" + IMAGE + "\"}}").put(PREPARER).then().statusCode(403);
+    release().contentType("application/json").body("{}").put(PREPARER).then().statusCode(400);
+    release().contentType("application/json").put(PREPARER).then().statusCode(400);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              ReleasePreparer row = new ReleasePreparer();
+              row.ownerApp = "someone-else";
+              row.spec = "{}";
+              row.specHash = "h";
+              row.updatedAt = Instant.now();
+              row.persist();
+            });
+    putPreparer(IMAGE).then().statusCode(403).body("code", equalTo("NOT_YOUR_LEASE"));
+    release().delete(PREPARER).then().statusCode(403);
+    QuarkusTransaction.requiringNew().run(() -> ReleasePreparer.deleteAll());
+    UUID preparer = preparerLease();
+    // a target gone past the absent deadline fails its RUNNING RELEASE leases, but not a preparer
+    UUID step = running(0, "rel-rr-1");
+    List<UUID> settled = leases.onTargets().stream().map(Leases.OnTarget::id).toList();
+    assertTrue(settled.contains(step), settled.toString());
+    assertFalse(settled.contains(preparer), settled.toString());
+  }
+}

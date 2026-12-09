@@ -8,6 +8,7 @@ import eu.wohlben.qits.runner.protocol.RunnerWire;
 import eu.wohlben.qits.system.targets.control.Targets;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.systemrunner.protocol.DockerResult;
+import eu.wohlben.qits.systemrunner.protocol.ExecResult;
 import eu.wohlben.qits.systemrunner.protocol.HealthChecked;
 import eu.wohlben.qits.systemrunner.protocol.Inventory;
 import eu.wohlben.qits.systemrunner.protocol.LoginState;
@@ -117,6 +118,7 @@ public class TargetRunnerSocket {
       case HealthChecked checked -> registry.onHealthChecked(session, checked);
       case SignInProgress progress -> registry.onSignInProgress(session, progress);
       case DockerResult result -> registry.onDockerResult(session, result);
+      case ExecResult result -> registry.onExecResult(session, result);
       default ->
           LOG.debugf(
               "Target %s sent a host frame %s; ignored",

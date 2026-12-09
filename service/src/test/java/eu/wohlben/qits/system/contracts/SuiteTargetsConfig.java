@@ -71,7 +71,27 @@ record SuiteTargetsConfig(String idpUrl, String clientId, String secret) impleme
 
   @Override
   public Release release() {
-    return () -> "1g";
+    return new Release() {
+      @Override
+      public String checkoutMemory() {
+        return "1g";
+      }
+
+      @Override
+      public String preparerMemory() {
+        return "6144m";
+      }
+
+      @Override
+      public int preparerConcurrency() {
+        return 4;
+      }
+
+      @Override
+      public java.time.Duration preparerCheck() {
+        return java.time.Duration.ofSeconds(30);
+      }
+    };
   }
 
   @Override

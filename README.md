@@ -409,6 +409,17 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     GET    /system/api/leases/{id}/logs?tail=&since=                 a lease's own container log
     GET    /system/api/leases/{id}/log-page?cursor=|after=           leaseLogPage: a RELEASE step's log,
                                                      one page of at most 1 MiB; its owner, operators
+    PUT    /system/api/leases/{id}/memory {memoryMb}     resizeLeaseMemory: a RELEASE lease's MB in place
+                                                     (qits-3601); shrink at once, grow when there is
+                                                     room, the lease RUNNING meanwhile; its owner
+    POST   /system/api/leases/{id}/execs {argv|script, env, workdir, workKey}   startLeaseExec, 201
+    GET    /system/api/leases/{id}/execs[/{execId}]   listLeaseExecs / getLeaseExec: states from the runner
+    POST   /system/api/leases/{id}/execs/{execId}/cancel        cancelLeaseExec: TERM, KILL 10 s later
+    GET    /system/api/leases/{id}/execs/{execId}/log-page?cursor=   leaseExecLogPage: byte cursor,
+                                                     256 KiB, secrets ***; writes its owner, reads
+                                                     its owner and operators
+    PUT|GET|DELETE /system/api/release-preparer {spec}   the standing release preparer on every
+                                                     target that offers release memory (qits-3601)
     WS     /system/targets/socket                    qits:target-runner; sub is target.client_id
 
 - **The owner of a lease is the caller**: its bearer's client id without `<environment>-`, checked

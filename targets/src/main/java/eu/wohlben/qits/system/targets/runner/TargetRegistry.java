@@ -27,6 +27,7 @@ import eu.wohlben.qits.system.targets.entity.SlotType;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
 import eu.wohlben.qits.systemrunner.protocol.DockerResult;
+import eu.wohlben.qits.systemrunner.protocol.ExecResult;
 import eu.wohlben.qits.systemrunner.protocol.HealthChecked;
 import eu.wohlben.qits.systemrunner.protocol.Inventory;
 import eu.wohlben.qits.systemrunner.protocol.LeaseReport;
@@ -173,6 +174,8 @@ public class TargetRegistry implements TargetPresence {
   @Inject TargetSignIns signIns;
 
   @Inject TargetDocker docker;
+
+  @Inject TargetExec execs;
 
   @Inject LoginIssues loginIssues;
 
@@ -558,7 +561,8 @@ public class TargetRegistry implements TargetPresence {
                 lease.memoryPeakBytes(),
                 lease.oomKilled(),
                 lease.resolvers(),
-                lease.resolversStale()));
+                lease.resolversStale(),
+                lease.memoryLimitBytes()));
       }
     }
     List<UUID> credited = List.of();
@@ -655,6 +659,11 @@ public class TargetRegistry implements TargetPresence {
   /** A docker request's answer ({@link TargetDocker}). */
   public void onDockerResult(Session session, DockerResult result) {
     docker.onResult(session.targetId, result);
+  }
+
+  /** A command's answer (qits-3601), for its asker ({@link TargetExec}). */
+  public void onExecResult(Session session, ExecResult result) {
+    execs.onResult(session.targetId, result);
   }
 
   /** A harness sign-in moved ({@link TargetSignIns}). */

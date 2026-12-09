@@ -41,10 +41,22 @@
           "site" : "TargetController.capacity(String)"
         },
         {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecLogPageDto",
+          "kind" : "via",
+          "via" : "eu.wohlben.qits.system.targets.runner.LeaseCommands$Page",
+          "site" : "LeaseExecController.page(String, String, String)"
+        },
+        {
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
           "kind" : "mapper",
           "via" : null,
           "site" : "TargetViews.view(Lease)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$ReleasePreparerDto",
+          "kind" : "via",
+          "via" : "eu.wohlben.qits.system.targets.control.ReleasePreparers$View",
+          "site" : "ReleasePreparerController.delete()"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$TargetCapacityDto",
@@ -59,10 +71,22 @@
           "site" : "LeaseController.create(CreateLeaseRequest)"
         },
         {
+          "type" : "eu.wohlben.qits.system.targets.control.ReleasePreparers$View",
+          "kind" : "factory",
+          "via" : null,
+          "site" : "View.<init>(ReleasePreparer, List)"
+        },
+        {
           "type" : "eu.wohlben.qits.system.targets.control.TargetAllocation$Capacity",
           "kind" : "assembler",
           "via" : null,
           "site" : "TargetAllocation.capacity(SlotType)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.runner.LeaseCommands$Page",
+          "kind" : "assembler",
+          "via" : null,
+          "site" : "LeaseCommands.page(UUID, UUID, long)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.runner.TargetDocker$Outcome",
@@ -79,6 +103,14 @@
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
           "kind" : "schema",
           "cardinality" : "single"
+        },
+        {
+          "operationId" : "deleteReleasePreparer",
+          "method" : "DELETE",
+          "path" : "/release-preparer",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
         },
         {
           "operationId" : "endLease",
@@ -105,10 +137,26 @@
           "cardinality" : "single"
         },
         {
+          "operationId" : "getReleasePreparer",
+          "method" : "GET",
+          "path" : "/release-preparer",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
+        },
+        {
           "operationId" : "getTargetCapacity",
           "method" : "GET",
           "path" : "/targets/capacity",
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$CapacityDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "leaseExecLogPage",
+          "method" : "GET",
+          "path" : "/leases/{id}/execs/{execId}/log-page",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecLogPageDto",
           "kind" : "returns",
           "cardinality" : "single"
         },
@@ -132,6 +180,14 @@
           "operationId" : "listLeases",
           "method" : "GET",
           "path" : "/leases",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
+        },
+        {
+          "operationId" : "putReleasePreparer",
+          "method" : "PUT",
+          "path" : "/release-preparer",
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
           "kind" : "returns",
           "cardinality" : "collection"
@@ -161,6 +217,14 @@
           "cardinality" : "single"
         },
         {
+          "operationId" : "resizeLeaseMemory",
+          "method" : "PUT",
+          "path" : "/leases/{id}/memory",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
           "operationId" : "stopTargetContainer",
           "method" : "POST",
           "path" : "/targets/{id}/docker/containers/{name}/stop",
@@ -179,6 +243,82 @@
       ]
     },
     {
+      "entity" : "eu.wohlben.qits.system.targets.entity.LeaseExec",
+      "table" : "lease_exec",
+      "marking" : "domain",
+      "reason" : null,
+      "projectionOf" : null,
+      "knownGap" : null,
+      "dtos" : [
+        {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecDto",
+          "kind" : "mapper",
+          "via" : null,
+          "site" : "TargetViews.view(LeaseExec)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecLogPageDto",
+          "kind" : "via",
+          "via" : "eu.wohlben.qits.system.targets.runner.LeaseCommands$Page",
+          "site" : "LeaseExecController.page(String, String, String)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.runner.LeaseCommands$Page",
+          "kind" : "assembler",
+          "via" : null,
+          "site" : "LeaseCommands.page(UUID, UUID, long)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.runner.LeaseCommands$Start",
+          "kind" : "assembler",
+          "via" : null,
+          "site" : "LeaseExecController.start(String, StartExecRequest)"
+        }
+      ],
+      "operations" : [
+        {
+          "operationId" : "cancelLeaseExec",
+          "method" : "POST",
+          "path" : "/leases/{id}/execs/{execId}/cancel",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "getLeaseExec",
+          "method" : "GET",
+          "path" : "/leases/{id}/execs/{execId}",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "leaseExecLogPage",
+          "method" : "GET",
+          "path" : "/leases/{id}/execs/{execId}/log-page",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecLogPageDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "listLeaseExecs",
+          "method" : "GET",
+          "path" : "/leases/{id}/execs",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
+        },
+        {
+          "operationId" : "startLeaseExec",
+          "method" : "POST",
+          "path" : "/leases/{id}/execs",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$ExecDto",
+          "kind" : "schema",
+          "cardinality" : "single"
+        }
+      ]
+    },
+    {
       "entity" : "eu.wohlben.qits.system.targets.entity.LoginIssue",
       "table" : "login_issue",
       "marking" : "technical",
@@ -187,6 +327,110 @@
       "knownGap" : null,
       "dtos" : [ ],
       "operations" : [ ]
+    },
+    {
+      "entity" : "eu.wohlben.qits.system.targets.entity.ReleasePreparer",
+      "table" : "release_preparer",
+      "marking" : "domain",
+      "reason" : null,
+      "projectionOf" : null,
+      "knownGap" : null,
+      "dtos" : [
+        {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "via",
+          "via" : "eu.wohlben.qits.system.targets.api.TargetViews$ReleasePreparerDto",
+          "site" : "ReleasePreparerDto.leases()"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$ReleasePreparerDto",
+          "kind" : "assembler",
+          "via" : null,
+          "site" : "TargetViews.view(View)"
+        }
+      ],
+      "operations" : [
+        {
+          "operationId" : "createLease",
+          "method" : "POST",
+          "path" : "/leases",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "schema",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "deleteReleasePreparer",
+          "method" : "DELETE",
+          "path" : "/release-preparer",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "endLease",
+          "method" : "DELETE",
+          "path" : "/leases/{id}",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "getLease",
+          "method" : "GET",
+          "path" : "/leases/{id}",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "getReleasePreparer",
+          "method" : "GET",
+          "path" : "/release-preparer",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "listLeases",
+          "method" : "GET",
+          "path" : "/leases",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
+        },
+        {
+          "operationId" : "putReleasePreparer",
+          "method" : "PUT",
+          "path" : "/release-preparer",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "refreshLease",
+          "method" : "POST",
+          "path" : "/leases/{id}/refresh",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "replaceLeaseSpec",
+          "method" : "PUT",
+          "path" : "/leases/{id}/spec",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "resizeLeaseMemory",
+          "method" : "PUT",
+          "path" : "/leases/{id}/memory",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "single"
+        }
+      ]
     },
     {
       "entity" : "eu.wohlben.qits.system.targets.entity.Target",
@@ -285,6 +529,12 @@
           "kind" : "via",
           "via" : "eu.wohlben.qits.system.targets.api.TargetViews$TargetDto",
           "site" : "TargetDto.releaseMemory()"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$ReleasePreparerDto",
+          "kind" : "via",
+          "via" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "site" : "ReleasePreparerDto.<init>(String, JsonNode, String, Instant, List)"
         },
         {
           "type" : "eu.wohlben.qits.system.targets.api.TargetViews$SignInView",
@@ -387,6 +637,14 @@
           "cardinality" : "single"
         },
         {
+          "operationId" : "deleteReleasePreparer",
+          "method" : "DELETE",
+          "path" : "/release-preparer",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
+        },
+        {
           "operationId" : "endLease",
           "method" : "DELETE",
           "path" : "/leases/{id}",
@@ -409,6 +667,14 @@
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
           "kind" : "returns",
           "cardinality" : "single"
+        },
+        {
+          "operationId" : "getReleasePreparer",
+          "method" : "GET",
+          "path" : "/release-preparer",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
         },
         {
           "operationId" : "getTarget",
@@ -483,6 +749,14 @@
           "cardinality" : "single"
         },
         {
+          "operationId" : "putReleasePreparer",
+          "method" : "PUT",
+          "path" : "/release-preparer",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
+          "cardinality" : "collection"
+        },
+        {
           "operationId" : "recalculateTargetSlots",
           "method" : "POST",
           "path" : "/targets/{id}/slots/recalculate",
@@ -536,6 +810,14 @@
           "path" : "/targets/{id}/node-mirror/reset",
           "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$Login",
           "kind" : "schema",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "resizeLeaseMemory",
+          "method" : "PUT",
+          "path" : "/leases/{id}/memory",
+          "dto" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "kind" : "returns",
           "cardinality" : "single"
         },
         {

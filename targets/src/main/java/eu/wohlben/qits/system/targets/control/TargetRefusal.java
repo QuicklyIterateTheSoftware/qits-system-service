@@ -76,6 +76,27 @@ public class TargetRefusal extends SystemException {
   public static final String STEP_LOG_GONE = "STEP_LOG_GONE";
   /** A refresh of a lease that is not RUNNING (qits-2091): only a running container is recreated. */
   public static final String LEASE_NOT_RUNNING = "LEASE_NOT_RUNNING";
+
+  /** A write a release preparer takes only from {@code /release-preparer} (qits-3601, 409). */
+  public static final String LEASE_IS_PREPARER = "LEASE_IS_PREPARER";
+
+  /** A command in a lease that already runs as many as it may (qits-3601, 409). */
+  public static final String EXEC_LIMIT = "EXEC_LIMIT";
+
+  /** A preparer command for a request while another for it runs (qits-3601, 409). */
+  public static final String EXEC_BUSY = "EXEC_BUSY";
+
+  /** No such command in the lease (qits-3601, 404). */
+  public static final String NO_SUCH_EXEC = "NO_SUCH_EXEC";
+
+  /** The runner refused the command (qits-3601, 409); its detail says why. */
+  public static final String EXEC_REFUSED = "EXEC_REFUSED";
+
+  /**
+   * A command's log withheld (qits-3601, 409): it was started with a secret its runner no longer
+   * holds (the runner restarted), so it cannot be redacted.
+   */
+  public static final String EXEC_LOG_WITHHELD = "EXEC_LOG_WITHHELD";
   public static final String TARGET_NAME_TAKEN = "TARGET_NAME_TAKEN";
   public static final String ALREADY_REGISTERED = "ALREADY_REGISTERED";
   public static final String RUNNER_PLANE_UNCONFIGURED = "RUNNER_PLANE_UNCONFIGURED";
@@ -125,6 +146,11 @@ public class TargetRefusal extends SystemException {
 
   public static TargetRefusal conflict(String code, String message) {
     return new TargetRefusal(409, code, message);
+  }
+
+  /** {@code status} with a code: 502 or 504 for a runner that failed or did not answer. */
+  public static TargetRefusal of(int status, String code, String message) {
+    return new TargetRefusal(status, code, message);
   }
 
   @Override

@@ -68,6 +68,33 @@ public class Lease extends PanacheEntityBase implements CausedRow {
   @Column(name = "release_memory")
   public Integer releaseMemory;
 
+  /**
+   * A growth of a RUNNING RELEASE lease's memory still waiting for room (qits-3601), in MB; null
+   * when none. {@link #releaseMemory} stays what was granted until it is.
+   */
+  @Column(name = "release_memory_requested")
+  public Integer releaseMemoryRequested;
+
+  /** When {@link #releaseMemoryRequested} was asked: its place in the queue. */
+  @Column(name = "release_memory_requested_at")
+  public Instant releaseMemoryRequestedAt;
+
+  /** The container's memory limit as its runner last reported it (qits-3601); null until then. */
+  @Column(name = "memory_limit_bytes")
+  public Long memoryLimitBytes;
+
+  /** {@link #PREPARER} for a target's standing release preparer (qits-3601), else null. */
+  @Column(name = "role")
+  public String role;
+
+  /** The role of a target's standing release preparer. */
+  public static final String PREPARER = "PREPARER";
+
+  /** Whether this is a target's standing release preparer. */
+  public boolean preparer() {
+    return PREPARER.equals(role);
+  }
+
   /** One unit of release memory: 1 MB, docker's {@code m}. */
   public static final long MB = 1024L * 1024L;
 

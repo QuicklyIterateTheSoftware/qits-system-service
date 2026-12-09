@@ -200,6 +200,55 @@ class GoldenMasterRecordingTest {
             200,
             null,
             BEARER));
+    // qits-3601: commands in a running RELEASE lease, its memory resized in place, and the standing
+    // release preparer.
+    String command = ProviderStates.A_RELEASE_LEASE_RUNNING_A_COMMAND;
+    String exec = LEASE + "/execs/{execId}";
+    all.add(
+        call(
+            command,
+            "startLeaseExec",
+            "POST",
+            LEASE + "/execs",
+            201,
+            "{\"script\":\"mvn -B verify\",\"env\":{\"MAVEN_OPTS\":\"-Xmx2g\"},"
+                + "\"workdir\":\"/workspace\"}",
+            BEARER));
+    all.add(call(command, "listLeaseExecs", "GET", LEASE + "/execs", 200, null, BEARER));
+    all.add(call(command, "getLeaseExec", "GET", exec, 200, null, BEARER));
+    all.add(call(command, "cancelLeaseExec", "POST", exec + "/cancel", 200, null, BEARER));
+    all.add(call(command, "leaseExecLogPage", "GET", exec + "/log-page?cursor=0", 200, null, BEARER));
+    all.add(
+        call(
+            ProviderStates.A_RUNNING_RELEASE_LEASE,
+            "resizeLeaseMemory",
+            "PUT",
+            LEASE + "/memory",
+            200,
+            "{\"memoryMb\":0}",
+            BEARER));
+    all.add(
+        call(
+            ProviderStates.A_RELEASE_LEASE_RUNNING_A_COMMAND,
+            "resizeLeaseMemory",
+            "PUT",
+            LEASE + "/memory",
+            200,
+            "{\"memoryMb\":9000}",
+            BEARER));
+    String preparer = ProviderStates.A_STANDING_RELEASE_PREPARER;
+    all.add(
+        call(
+            preparer,
+            "putReleasePreparer",
+            "PUT",
+            API + "/release-preparer",
+            200,
+            "{\"spec\":" + ProviderStates.PREPARER_SPEC + "}",
+            BEARER));
+    all.add(call(preparer, "getReleasePreparer", "GET", API + "/release-preparer", 200, null, BEARER));
+    all.add(
+        call(preparer, "deleteReleasePreparer", "DELETE", API + "/release-preparer", 200, null, BEARER));
     // qits-3532: a target's release memory as the landing app and the CLI show and set it, as the
     // operator: offered, part of it leased, one lease waiting; set, cleared and refused. The set
     // stays below what the waiting lease needs, so no allocation pass grants it after the answer.

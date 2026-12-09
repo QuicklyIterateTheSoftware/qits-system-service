@@ -56,6 +56,8 @@ uses `uuidv7()`. `UUID.randomUUID()` only for secrets, nonces or kept prefixes, 
     api/       TargetController (/targets), LeaseController (/leases), WorkVolumeController,
                TargetDockerController (/targets/{id}/docker), LeaseLogsController
                (/leases/{id}/logs), LeaseLogPageController (/leases/{id}/log-page),
+               LeaseExecController (/leases/{id}/execs), ReleasePreparerController
+               (/release-preparer),
                DockerDoor (their audit and status mapping)
     runner/    TargetRunnerSocket, TargetRegistry, TargetHealth, TargetDocker, TargetFrames, TargetPins,
                TargetAddresses, TargetLoginCommand, TargetInstallScript, TargetCommissionReconcile,
@@ -144,6 +146,18 @@ qits-3408's lossy instant meaning for old readers. No page is a 404 coded `NO_SU
 another application's lease), `STEP_NOT_STARTED` or `STEP_LOG_GONE`; a lease of another type 409
 `NOT_A_RELEASE_LEASE`, one audit row a page. The EXITED lease, its end and its `TargetLeaseChanged` carry `exitCode` and `oomKilled`.
 `ReleaseStepsTest` holds them.
+
+**A release request's steps run as commands in one container** (qits-3601, owner ruling
+2026-12-09). `LeaseCommands` (`/leases/{id}/execs`, `LeaseExecController`) starts, reads, cancels
+and pages commands through the runner's `exec` frame (`TargetExec`); a `lease_exec` row per command,
+its env keys only, never a value. At most 4 run in a lease, `release.preparer-concurrency` in a
+preparer, one at a time per work key there. Repository code is trusted: no wall between requests.
+`PUT /leases/{id}/memory` (`Leases.resize`) resizes a RELEASE lease in place: a growth waits in
+`release_memory_requested`, queued with the QUEUED RELEASE leases (`TargetAllocation.growthOf`);
+the estate's per-lease `memory` carries the limit, `release.checkout-memory` at 0 MB.
+`ReleasePreparers` keeps one standing preparer lease (role PREPARER, 0 MB, limit
+`release.preparer-memory`) on every target that offers release memory, from the spec of
+`/release-preparer`; an abandon never fails it. `ReleaseExecTest` holds them.
 
 **What the targets could still grant is the same rule, asked, not a second copy** (qits-2573).
 `GET /system/api/targets/capacity?slotType=<type>` (the read roles of `GET /targets` and `qits:desk`) answers

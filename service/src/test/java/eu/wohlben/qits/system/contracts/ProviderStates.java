@@ -417,6 +417,33 @@ public class ProviderStates {
    */
   public static final String A_TARGET_WITH_LITTLE_MEMORY = "a target with little memory";
 
+  /**
+   * {@link #A_RUNNING_RELEASE_LEASE} running one command (qits-3601), {@code mvn -B verify} with
+   * {@code MAVEN_OPTS} and the secret {@code QITS_TOKEN} in its environment, the runner answering its
+   * exec frames: it reports the command RUNNING, cancels it (CANCELLED, exit 143), pages its log
+   * ({@link #EXEC_LOG}) and starts any other. Params as {@link #tenantLease}'s and {@code execId}.
+   */
+  public static final String A_RELEASE_LEASE_RUNNING_A_COMMAND =
+      "a release lease running a command";
+
+  /**
+   * qits-release's standing release preparer on target {@code lab} (qits-3601): its spec put, its
+   * lease RUNNING there, the runner connected. Params {@code authorization}, {@code targetId} and
+   * {@code leaseId} (the preparer's lease).
+   */
+  public static final String A_STANDING_RELEASE_PREPARER = "a standing release preparer";
+
+  /** {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND}'s command. */
+  static final String EXEC_ID = Freezer.frozenId(6);
+
+  /** The preparer lease of {@link #A_STANDING_RELEASE_PREPARER}, as the reconcile made it. */
+  static final String PREPARER_SPEC =
+      "{\"image\":\"" + "registry.qits.wohlben.eu/qits/build-images/maven:2026.1"
+          + "\",\"user\":\"1000\",\"env\":{\"QITS_TOKEN\":\"qits_tok_preparer\"}}";
+
+  /** The one page the runner answers a command's {@code LOG_PAGE} with, its secret redacted. */
+  static final String EXEC_LOG = "[INFO] Building qits-system-service\nlogin with ***\n";
+
   /** The one page {@link #dockerAnswer} answers a {@code LOG_PAGE} with: a step killed for memory. */
   static final String STEP_LOG =
       "2026-01-01T00:00:00.000000001Z [INFO] Building qits-system-service\n"
@@ -712,6 +739,8 @@ public class ProviderStates {
     states.put(A_TARGET_OFFERING_RELEASE_MEMORY, () -> aTargetOfferingReleaseMemory(false));
     states.put(A_HELD_RELEASE_WORK_VOLUME, () -> aTargetOfferingReleaseMemory(true));
     states.put(AN_EXITED_RELEASE_LEASE, this::anExitedReleaseLease);
+    states.put(A_RELEASE_LEASE_RUNNING_A_COMMAND, this::aReleaseLeaseRunningACommand);
+    states.put(A_STANDING_RELEASE_PREPARER, this::aStandingReleasePreparer);
     states.put(A_TARGET_WITH_A_RELEASE_LEASE, this::aTargetWithAReleaseLease);
     states.put(A_TARGET_WITH_LITTLE_MEMORY, this::aTargetWithLittleMemory);
     states.put(A_CONNECTED_TARGET, this::aConnectedTarget);
@@ -1330,6 +1359,130 @@ public class ProviderStates {
     connectRunner(6);
     runner.answering(ProviderStates::dockerAnswer);
     return setup;
+  }
+
+  /** {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND}. */
+  private Setup aReleaseLeaseRunningACommand() {
+    Setup setup = tenantLease(RELEASES, LeaseState.RUNNING);
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              eu.wohlben.qits.system.targets.entity.LeaseExec row =
+                  new eu.wohlben.qits.system.targets.entity.LeaseExec();
+              row.id = UUID.fromString(EXEC_ID);
+              row.leaseId = UUID.fromString(LEASE_ID);
+              row.workKey = RELEASES.workKey();
+              row.argv = "[\"mvn\",\"-B\",\"verify\"]";
+              row.envKeys = "[\"MAVEN_OPTS\",\"QITS_TOKEN\"]";
+              row.secretEnv = true;
+              row.workdir = null;
+              row.state = eu.wohlben.qits.system.targets.entity.LeaseExec.RUNNING;
+              row.createdAt = TargetRows.T0;
+              row.startedAt = TargetRows.T0;
+              row.persist();
+            });
+    runner.answeringExec(ProviderStates::execAnswer);
+    Map<String, String> params = new TreeMap<>(setup.params());
+    params.put("execId", EXEC_ID);
+    return new Setup(params);
+  }
+
+  /** How the fake runner answers an exec frame in {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND}. */
+  static eu.wohlben.qits.systemrunner.protocol.ExecResult execAnswer(
+      eu.wohlben.qits.systemrunner.protocol.Exec request) {
+    var ok = eu.wohlben.qits.systemrunner.protocol.DockerStatus.OK;
+    return switch (request.op()) {
+      case START ->
+          new eu.wohlben.qits.systemrunner.protocol.ExecResult(
+              request.requestId(), ok, null, "", null, false, List.of());
+      case STATES ->
+          new eu.wohlben.qits.systemrunner.protocol.ExecResult(
+              request.requestId(),
+              ok,
+              null,
+              "",
+              null,
+              false,
+              request.execIds().stream()
+                  .map(
+                      id ->
+                          new eu.wohlben.qits.systemrunner.protocol.ExecReport(
+                              id,
+                              eu.wohlben.qits.systemrunner.protocol.ExecState.RUNNING,
+                              null,
+                              null,
+                              null))
+                  .toList());
+      case CANCEL ->
+          new eu.wohlben.qits.systemrunner.protocol.ExecResult(
+              request.requestId(),
+              ok,
+              null,
+              "",
+              null,
+              false,
+              List.of(
+                  new eu.wohlben.qits.systemrunner.protocol.ExecReport(
+                      request.execId(),
+                      eu.wohlben.qits.systemrunner.protocol.ExecState.CANCELLED,
+                      143,
+                      false,
+                      "cancelled")));
+      case LOG_PAGE ->
+          new eu.wohlben.qits.systemrunner.protocol.ExecResult(
+              request.requestId(),
+              ok,
+              null,
+              EXEC_LOG,
+              (request.offset() == null ? 0 : request.offset())
+                  + EXEC_LOG.getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
+              false,
+              List.of());
+    };
+  }
+
+  /** {@link #A_STANDING_RELEASE_PREPARER}. */
+  private Setup aStandingReleasePreparer() {
+    fresh();
+    UUID target = UUID.fromString(TARGET_ID);
+    TargetRows.target(target, "lab", 6, "target-runner-client-lab", false);
+    QuarkusTransaction.requiringNew()
+        .run(() -> Target.<Target>findById(target).maxReleaseMemory = RELEASE_POOL);
+    bearers.grant(RELEASES.bearer(), RELEASES.client(), "qits:system");
+    var preparers =
+        Arc.container().instance(eu.wohlben.qits.system.targets.control.ReleasePreparers.class).get();
+    try {
+      preparers.put(
+          RELEASES.app(), new com.fasterxml.jackson.databind.ObjectMapper().readTree(PREPARER_SPEC));
+    } catch (java.io.IOException impossible) {
+      throw new IllegalStateException(impossible);
+    }
+    UUID lease = preparers.get().leases().get(0).id;
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Lease row = Lease.findById(lease, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+              row.state = LeaseState.RUNNING;
+              row.targetId = target;
+              row.requestedAt = TargetRows.T0;
+              row.grantedAt = TargetRows.T0;
+              row.startedAt = TargetRows.T0;
+              row.detail = null;
+            });
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              var spec = eu.wohlben.qits.system.targets.entity.ReleasePreparer
+                  .<eu.wohlben.qits.system.targets.entity.ReleasePreparer>findById(
+                      eu.wohlben.qits.system.targets.entity.ReleasePreparer.ID);
+              spec.updatedAt = TargetRows.T0;
+            });
+    connectRunner(6);
+    Map<String, String> params = new TreeMap<>();
+    params.put("authorization", RELEASES.bearer());
+    params.put("targetId", TARGET_ID);
+    params.put("leaseId", lease.toString());
+    return new Setup(params);
   }
 
   /**

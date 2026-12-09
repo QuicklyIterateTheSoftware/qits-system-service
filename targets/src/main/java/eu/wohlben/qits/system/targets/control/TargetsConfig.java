@@ -98,6 +98,21 @@ public interface TargetsConfig {
      * dependency step. A docker size.
      */
     String checkoutMemory();
+
+    /**
+     * The fixed memory limit of a target's standing release preparer (qits-3601), outside the
+     * release memory. A docker size.
+     */
+    String preparerMemory();
+
+    /**
+     * How many commands one release preparer runs at once (qits-3601); one at a time for each
+     * request all the same.
+     */
+    int preparerConcurrency();
+
+    /** How often the standing release preparers are checked and kept (qits-3601). */
+    java.time.Duration preparerCheck();
   }
 
   /** Sent to every runner in its {@code ack}. */

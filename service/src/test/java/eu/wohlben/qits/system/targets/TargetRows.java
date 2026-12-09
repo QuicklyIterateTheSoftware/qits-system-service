@@ -28,6 +28,8 @@ public final class TargetRows {
               LoginIssue.deleteAll();
               TargetAudit.deleteAll();
               WarmImage.deleteAll();
+              eu.wohlben.qits.system.targets.entity.LeaseExec.deleteAll();
+              eu.wohlben.qits.system.targets.entity.ReleasePreparer.deleteAll();
               Lease.deleteAll();
               WorkVolume.deleteAll();
               Target.deleteAll();

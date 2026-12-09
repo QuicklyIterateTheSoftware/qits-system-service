@@ -53,7 +53,8 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
     targets = {
       TargetViews.LeaseDto.class,
       LeaseController.CreateLeaseRequest.class,
-      LeaseController.ReplaceSpecRequest.class
+      LeaseController.ReplaceSpecRequest.class,
+      LeaseController.ResizeMemoryRequest.class
     })
 public class LeaseController {
 
@@ -115,6 +116,11 @@ public class LeaseController {
 
   @Schema(name = "ReplaceLeaseSpecRequest")
   public record ReplaceSpecRequest(@Schema(required = true) JsonNode spec) {}
+
+  @Schema(name = "ResizeLeaseMemoryRequest")
+  public record ResizeMemoryRequest(
+      @Schema(description = "The MB of release memory the lease takes from now on, 0 or more", required = true)
+          Integer memoryMb) {}
 
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
@@ -221,6 +227,37 @@ public class LeaseController {
   public TargetViews.LeaseDto replaceSpec(@PathParam("id") String id, ReplaceSpecRequest request) {
     return TargetViews.view(
         leases.replaceSpec(leaseId(id), owners.application(identity), request == null ? null : request.spec()));
+  }
+
+  @PUT
+  @Path("/{id}/memory")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @RolesAllowed(SYSTEM)
+  @Operation(
+      operationId = "resizeLeaseMemory",
+      summary =
+          "Resize a RELEASE lease's memory in place (qits-3601): a smaller size at once; a larger"
+              + " one when its target's release memory has room, in the queue with the QUEUED"
+              + " RELEASE leases, while the lease keeps RUNNING with what it holds. The runner"
+              + " applies the new limit to the running container; it is never recreated for it")
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "The lease: releaseMemory is what it holds now, releaseMemoryRequested a growth that"
+              + " waits, memoryLimitBytes what the runner last applied",
+      content = @Content(schema = @Schema(implementation = TargetViews.LeaseDto.class)))
+  @APIResponse(responseCode = "400", description = "memoryMb is missing or negative")
+  @APIResponse(responseCode = "403", description = "NOT_YOUR_LEASE")
+  @APIResponse(responseCode = "404", description = "No such lease")
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "NOT_A_RELEASE_LEASE; LEASE_IS_PREPARER: a preparer's memory is fixed;"
+              + " LEASE_NOT_RUNNING: the lease is past running")
+  public TargetViews.LeaseDto resizeMemory(@PathParam("id") String id, ResizeMemoryRequest request) {
+    return TargetViews.view(
+        leases.resize(
+            leaseId(id), owners.application(identity), request == null ? null : request.memoryMb()));
   }
 
   @POST

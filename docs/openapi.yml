@@ -532,7 +532,109 @@ components:
           format: int32
           description: "The MB of release memory a RELEASE lease takes (qits-3371);\
             \ 0 is a checkout or dependency step, which takes none. Null on every\
-            \ other type"
+            \ other type. Since qits-3601 what it holds now: a growth waiting for\
+            \ room is releaseMemoryRequested"
+        releaseMemoryRequested:
+          type: integer
+          format: int32
+          description: "A growth of a RUNNING RELEASE lease still waiting for room\
+            \ in its target's release memory, in MB (qits-3601); null when none. The\
+            \ lease keeps RUNNING with releaseMemory meanwhile"
+        memoryLimitBytes:
+          type: integer
+          format: int64
+          description: "The container's memory limit in bytes, as its runner last\
+            \ applied and reported it (qits-3601); null until a runner reported one"
+        role:
+          type: string
+          description: PREPARER for a target's standing release preparer (qits-3601);
+            else null
+          enum:
+          - PREPARER
+    LeaseExec:
+      type: object
+      required:
+      - id
+      - leaseId
+      - state
+      - createdAt
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+          description: The command's id
+          type: string
+        leaseId:
+          $ref: "#/components/schemas/UUID"
+        workKey:
+          type: string
+          description: "The request it works for, rel-<request>: in a preparer the\
+            \ one it named, else null; in a request's lease that lease's"
+        argv:
+          type: array
+          items:
+            type: string
+          description: What runs; a script is run as /bin/sh -c <wrapper> qits-step
+            <script>
+        envKeys:
+          type: array
+          items:
+            type: string
+          description: The keys of its environment; the values are never stored or
+            shown
+        workdir:
+          type: string
+          description: Where it runs; null is the default for the lease
+        state:
+          type: string
+          description: "RUNNING, EXITED (exitCode says how), FAILED (its shell died,\
+            \ its container was recreated, its lease stopped running, or it never\
+            \ started) or CANCELLED"
+          enum:
+          - RUNNING
+          - EXITED
+          - FAILED
+          - CANCELLED
+        exitCode:
+          type: integer
+          format: int32
+        oomKilled:
+          type: boolean
+          description: "The kernel's OOM killer ended it: exit 137 while the lease's\
+            \ OOM kill count rose. Null while it runs"
+        detail:
+          type: string
+        createdAt:
+          $ref: "#/components/schemas/Instant"
+          type: string
+        startedAt:
+          $ref: "#/components/schemas/Instant"
+          description: When its runner started it; null while it is being started
+          type: string
+        endedAt:
+          $ref: "#/components/schemas/Instant"
+    LeaseExecLogPage:
+      type: object
+      required:
+      - execId
+      - text
+      - cursor
+      - truncated
+      properties:
+        execId:
+          $ref: "#/components/schemas/UUID"
+        text:
+          type: string
+          description: "The page: at most 256 KiB, whole lines while more follows,\
+            \ stdout and stderr joined. Every secret value of the command's and the\
+            \ lease's environment reads ***"
+        cursor:
+          type: integer
+          format: int64
+          description: "The byte offset after this page: pass it back as `cursor`"
+        truncated:
+          type: boolean
+          description: "More of the log is there now. False: the page reaches its\
+            \ end so far; a running command may write more"
     LeaseLogPage:
       type: object
       required:
@@ -766,6 +868,17 @@ components:
             \ offering it turns its git and artifacts node mirrors on in the same\
             \ patch, unless the patch turns one off, which is refused (qits-3377);\
             \ the answer shows both on"
+    PutReleasePreparerRequest:
+      type: object
+      required:
+      - spec
+      properties:
+        spec:
+          $ref: "#/components/schemas/JsonNode"
+          description: "LeaseSpec{image, env, user, limits} as a RELEASE lease's;\
+            \ its memory limit is replaced by qits.system.targets.release.preparer-memory\
+            \ (6144m). Without QITS_RELEASE_STEP the preparer is held open for commands"
+          type: object
     RegisterTargetRequest:
       type: object
       properties:
@@ -773,6 +886,27 @@ components:
           $ref: "#/components/schemas/JsonNode"
           description: "What the runner says about itself: a JSON object"
           type: object
+    ReleasePreparer:
+      type: object
+      properties:
+        ownerApp:
+          type: string
+          description: The application that owns the preparers; null when none was
+            put
+        spec:
+          $ref: "#/components/schemas/JsonNode"
+          description: "LeaseSpec{image, env, user, limits}; env values read <redacted>"
+          type: object
+        specHash:
+          type: string
+        updatedAt:
+          $ref: "#/components/schemas/Instant"
+        leases:
+          type: array
+          items:
+            $ref: "#/components/schemas/Lease"
+          description: "The preparer leases that have not ENDED, one per target at\
+            \ most"
     ReplaceLeaseSpecRequest:
       type: object
       required:
@@ -787,6 +921,16 @@ components:
           type: string
           description: "The node mirror option whose cache to reset: git (qits-3021),\
             \ artifacts (qits-3004) or images (qits-3005)"
+    ResizeLeaseMemoryRequest:
+      type: object
+      required:
+      - memoryMb
+      properties:
+        memoryMb:
+          type: integer
+          format: int32
+          description: "The MB of release memory the lease takes from now on, 0 or\
+            \ more"
     RotateTargetRegistrationTokenRequest:
       type: object
       properties:
@@ -923,6 +1067,35 @@ components:
       - DESK
       - AGENT
       - RELEASE
+    StartExecRequest:
+      type: object
+      properties:
+        argv:
+          type: array
+          items:
+            type: string
+          description: "The command, as an argv; not with script"
+        script:
+          type: string
+          description: "The command, as a shell script: run by bash where the image\
+            \ has it, else sh; not with argv"
+        env:
+          type: object
+          additionalProperties:
+            type: string
+          description: "The environment of this command alone. Never stored, logged\
+            \ or shown: reads answer its keys. A secret variable's value is redacted\
+            \ from the log"
+        workdir:
+          type: string
+          description: "Where it runs; default /workspace in a request's lease, /work/<workKey>\
+            \ in a preparer, /tmp in a preparer for no request"
+        workKey:
+          type: string
+          description: "In a preparer: the request it works for, rel-<request>; it\
+            \ runs in /work/<workKey> by default, one at a time for each request.\
+            \ Absent: a command for no request, in /tmp. In a request's lease: absent\
+            \ or that lease's own"
     StartTargetSignInRequest:
       type: object
       required:
@@ -1625,6 +1798,213 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/leases/{id}/execs:
+    post:
+      summary: Start a command in a RUNNING RELEASE lease; it runs on in the background
+      operationId: startLeaseExec
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartExecRequest"
+        required: true
+      responses:
+        "201":
+          description: "The command, RUNNING"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaseExec"
+        "400":
+          description: "Neither or both of argv and script, a bad environment key\
+            \ or value, a relative workdir, or a workKey that is not rel-…"
+        "403":
+          description: NOT_YOUR_LEASE
+        "404":
+          description: No such lease
+        "409":
+          description: "NOT_A_RELEASE_LEASE; LEASE_NOT_RUNNING; EXEC_LIMIT: 4 run\
+            \ already (a preparer: release.preparer-concurrency); EXEC_BUSY: in a\
+            \ preparer, one for the same request runs; EXEC_REFUSED: the runner refused\
+            \ it; TARGET_UNAVAILABLE: the runner is not connected"
+        "502":
+          description: "DOCKER_FAILED: the runner could not start it"
+        "504":
+          description: "DOCKER_TIMEOUT: the runner did not answer; the command may\
+            \ run, read the list"
+        "401":
+          description: Not Authorized
+      tags:
+      - Lease Exec Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+    get:
+      summary: "The lease's commands, oldest first, their states read from the runner"
+      operationId: listLeaseExecs
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The commands
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LeaseExec"
+        "404":
+          description: "No such lease, or not the caller's"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Lease Exec Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+  /system/api/leases/{id}/execs/{execId}:
+    get:
+      summary: "One command, its state read from the runner"
+      operationId: getLeaseExec
+      parameters:
+      - name: execId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The command
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaseExec"
+        "404":
+          description: "NO_SUCH_EXEC, or no such lease of the caller's"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Lease Exec Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+  /system/api/leases/{id}/execs/{execId}/cancel:
+    post:
+      summary: "Cancel a command: TERM to its process group, KILL 10 s later. One\
+        \ that ended is answered as it is"
+      operationId: cancelLeaseExec
+      parameters:
+      - name: execId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The command
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaseExec"
+        "403":
+          description: NOT_YOUR_LEASE
+        "404":
+          description: "NO_SUCH_EXEC, or no such lease"
+        "409":
+          description: TARGET_UNAVAILABLE
+        "502":
+          description: DOCKER_FAILED
+        "504":
+          description: DOCKER_TIMEOUT
+        "401":
+          description: Not Authorized
+      tags:
+      - Lease Exec Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+  /system/api/leases/{id}/execs/{execId}/log-page:
+    get:
+      summary: "One page of a command's log from byte `cursor`: at most 256 KiB, secrets\
+        \ redacted. Read while the lease runs"
+      operationId: leaseExecLogPage
+      parameters:
+      - name: execId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - description: The `cursor` of the page before; absent reads from the start
+        name: cursor
+        in: query
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaseExecLogPage"
+        "400":
+          description: cursor is not a byte offset
+        "404":
+          description: "NO_SUCH_EXEC, or no such lease of the caller's"
+        "409":
+          description: "LEASE_NOT_RUNNING: the log went with the container; EXEC_LOG_WITHHELD:\
+            \ started with a secret its runner no longer holds (it restarted), so\
+            \ it cannot be redacted; TARGET_UNAVAILABLE"
+        "502":
+          description: DOCKER_FAILED
+        "504":
+          description: DOCKER_TIMEOUT
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Lease Exec Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
   /system/api/leases/{id}/log-page:
     get:
       summary: "One page of a RELEASE lease's step log: the lines past `cursor` (or\
@@ -1725,6 +2105,50 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/leases/{id}/memory:
+    put:
+      summary: "Resize a RELEASE lease's memory in place (qits-3601): a smaller size\
+        \ at once; a larger one when its target's release memory has room, in the\
+        \ queue with the QUEUED RELEASE leases, while the lease keeps RUNNING with\
+        \ what it holds. The runner applies the new limit to the running container;\
+        \ it is never recreated for it"
+      operationId: resizeLeaseMemory
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResizeLeaseMemoryRequest"
+        required: true
+      responses:
+        "200":
+          description: "The lease: releaseMemory is what it holds now, releaseMemoryRequested\
+            \ a growth that waits, memoryLimitBytes what the runner last applied"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lease"
+        "400":
+          description: memoryMb is missing or negative
+        "403":
+          description: NOT_YOUR_LEASE
+        "404":
+          description: No such lease
+        "409":
+          description: "NOT_A_RELEASE_LEASE; LEASE_IS_PREPARER: a preparer's memory\
+            \ is fixed; LEASE_NOT_RUNNING: the lease is past running"
+        "401":
+          description: Not Authorized
+      tags:
+      - Lease Controller
+      security:
+      - SecurityScheme:
+        - qits:system
   /system/api/leases/{id}/refresh:
     post:
       summary: "Refresh a RUNNING lease: its generation is raised by one and the runner\
@@ -2049,6 +2473,79 @@ paths:
         - qits:desk-admin
         - qits:system
         - qits:agent
+  /system/api/release-preparer:
+    put:
+      summary: Keep a standing release preparer with this spec on every target that
+        offers release memory; preparers of another spec are replaced
+      operationId: putReleasePreparer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutReleasePreparerRequest"
+        required: true
+      responses:
+        "200":
+          description: The spec and the preparers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleasePreparer"
+        "400":
+          description: A spec a RELEASE lease cannot have
+        "403":
+          description: "NOT_A_TENANT, SLOT_TYPE_NOT_YOURS, or NOT_YOUR_LEASE: another\
+            \ owns them"
+        "401":
+          description: Not Authorized
+      tags:
+      - Release Preparer Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+    get:
+      summary: The release preparers' spec and leases
+      operationId: getReleasePreparer
+      responses:
+        "200":
+          description: The spec (null fields when none was put) and the preparers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleasePreparer"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Release Preparer Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:agent
+    delete:
+      summary: "No release preparers any more: the spec is removed and every preparer\
+        \ ended"
+      operationId: deleteReleasePreparer
+      responses:
+        "200":
+          description: "What is left: no spec, the preparers ENDING"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleasePreparer"
+        "403":
+          description: "NOT_A_TENANT, SLOT_TYPE_NOT_YOURS, or NOT_YOUR_LEASE"
+        "401":
+          description: Not Authorized
+      tags:
+      - Release Preparer Controller
+      security:
+      - SecurityScheme:
+        - qits:system
   /system/api/swarm/configs:
     get:
       summary: Configs
@@ -3644,4 +4141,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1208.203205
+  version: 2026.1209.64951

@@ -93,7 +93,9 @@ public class TargetFrames {
               adopt == null
                   ? null
                   : new Adopt(text(adopt, "container"), text(adopt, "volume")),
-              entry.generation()));
+              entry.generation(),
+              running ? entry.memory() : null,
+              entry.role()));
     }
     return new Estate(
         leases, view.purges(), new ArrayList<>(view.warmImages()), new ArrayList<>(view.workVolumes()));

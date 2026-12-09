@@ -400,8 +400,91 @@ public class TargetViews {
       @Schema(
               description =
                   "The MB of release memory a RELEASE lease takes (qits-3371); 0 is a checkout or"
-                      + " dependency step, which takes none. Null on every other type")
-          Integer releaseMemory) {}
+                      + " dependency step, which takes none. Null on every other type. Since"
+                      + " qits-3601 what it holds now: a growth waiting for room is"
+                      + " releaseMemoryRequested")
+          Integer releaseMemory,
+      @Schema(
+              description =
+                  "A growth of a RUNNING RELEASE lease still waiting for room in its target's"
+                      + " release memory, in MB (qits-3601); null when none. The lease keeps"
+                      + " RUNNING with releaseMemory meanwhile")
+          Integer releaseMemoryRequested,
+      @Schema(
+              description =
+                  "The container's memory limit in bytes, as its runner last applied and reported"
+                      + " it (qits-3601); null until a runner reported one")
+          Long memoryLimitBytes,
+      @Schema(
+              description =
+                  "PREPARER for a target's standing release preparer (qits-3601); else null",
+              enumeration = {"PREPARER"})
+          String role) {}
+
+  @Schema(name = "LeaseExec")
+  public record ExecDto(
+      @Schema(description = "The command's id", required = true) UUID id,
+      @Schema(required = true) UUID leaseId,
+      @Schema(
+              description =
+                  "The request it works for, rel-<request>: in a preparer the one it named, else"
+                      + " null; in a request's lease that lease's")
+          String workKey,
+      @Schema(description = "What runs; a script is run as /bin/sh -c <wrapper> qits-step <script>")
+          List<String> argv,
+      @Schema(description = "The keys of its environment; the values are never stored or shown")
+          List<String> envKeys,
+      @Schema(description = "Where it runs; null is the default for the lease") String workdir,
+      @Schema(
+              description =
+                  "RUNNING, EXITED (exitCode says how), FAILED (its shell died, its container was"
+                      + " recreated, its lease stopped running, or it never started) or CANCELLED",
+              enumeration = {"RUNNING", "EXITED", "FAILED", "CANCELLED"},
+              required = true)
+          String state,
+      Integer exitCode,
+      @Schema(
+              description =
+                  "The kernel's OOM killer ended it: exit 137 while the lease's OOM kill count"
+                      + " rose. Null while it runs")
+          Boolean oomKilled,
+      String detail,
+      @Schema(required = true) Instant createdAt,
+      @Schema(description = "When its runner started it; null while it is being started")
+          Instant startedAt,
+      Instant endedAt) {}
+
+  @Schema(name = "LeaseExecLogPage")
+  public record ExecLogPageDto(
+      @Schema(required = true) UUID execId,
+      @Schema(
+              description =
+                  "The page: at most 256 KiB, whole lines while more follows, stdout and stderr"
+                      + " joined. Every secret value of the command's and the lease's environment"
+                      + " reads ***",
+              required = true)
+          String text,
+      @Schema(
+              description = "The byte offset after this page: pass it back as `cursor`",
+              required = true)
+          long cursor,
+      @Schema(
+              description =
+                  "More of the log is there now. False: the page reaches its end so far; a running"
+                      + " command may write more",
+              required = true)
+          boolean truncated) {}
+
+  @Schema(name = "ReleasePreparer")
+  public record ReleasePreparerDto(
+      @Schema(description = "The application that owns the preparers; null when none was put")
+          String ownerApp,
+      @Schema(description = "LeaseSpec{image, env, user, limits}; env values read <redacted>")
+          JsonNode spec,
+      String specHash,
+      Instant updatedAt,
+      @Schema(description = "The preparer leases that have not ENDED, one per target at most")
+          List<LeaseDto> leases) {}
 
   @Schema(name = "WorkVolume")
   public record WorkVolumeDto(
@@ -585,7 +668,38 @@ public class TargetViews {
         Leases.resolvers(lease.resolvers),
         lease.resolversStale,
         lease.generation,
-        lease.releaseMemory);
+        lease.releaseMemory,
+        lease.releaseMemoryRequested,
+        lease.memoryLimitBytes,
+        lease.role);
+  }
+
+  public static ExecDto view(eu.wohlben.qits.system.targets.entity.LeaseExec row) {
+    return new ExecDto(
+        row.id,
+        row.leaseId,
+        row.workKey,
+        eu.wohlben.qits.system.targets.runner.LeaseCommands.strings(row.argv),
+        eu.wohlben.qits.system.targets.runner.LeaseCommands.strings(row.envKeys),
+        row.workdir,
+        row.state,
+        row.exitCode,
+        row.oomKilled,
+        row.detail,
+        row.createdAt,
+        row.startedAt,
+        row.endedAt);
+  }
+
+  public static ReleasePreparerDto view(
+      eu.wohlben.qits.system.targets.control.ReleasePreparers.View view) {
+    var row = view.row();
+    return new ReleasePreparerDto(
+        row == null ? null : row.ownerApp,
+        row == null ? null : LeaseSpecs.redacted(LeaseSpecs.parse(row.spec)),
+        row == null ? null : row.specHash,
+        row == null ? null : row.updatedAt,
+        view.leases().stream().map(TargetViews::view).toList());
   }
 
   public static WarmImageDto view(WarmImage row) {

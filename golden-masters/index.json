@@ -1514,6 +1514,164 @@
       ]
     },
     {
+      "name": "a release lease running a command",
+      "slug": "a-release-lease-running-a-command",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "execId": "00000000-0000-4000-8000-000000000003",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "rr-1-build",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "cancelLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/execs/{execId}/cancel",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/cancelLeaseExec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.startedAt",
+              "$.endedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getLeaseExec",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/execs/{execId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/getLeaseExec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "leaseExecLogPage",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/execs/{execId}/log-page",
+          "query": {
+            "cursor": "0"
+          },
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/leaseExecLogPage.json",
+          "frozen": {
+            "ids": [
+              "$.execId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeaseExecs",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/execs",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/listLeaseExecs.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].leaseId"
+            ],
+            "instants": [
+              "$[*].createdAt",
+              "$[*].startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resizeLeaseMemory",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/memory",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "memoryMb": 9000
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/resizeLeaseMemory.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "startLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/execs",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "script": "mvn -B verify",
+            "env": {
+              "MAVEN_OPTS": "-Xmx2g"
+            },
+            "workdir": "/workspace"
+          },
+          "status": 201,
+          "file": "a-release-lease-running-a-command/startLeaseExec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a released slot image",
       "slug": "a-released-slot-image",
       "params": {},
@@ -2080,6 +2238,32 @@
             "strings": [],
             "listFilteredTo": null
           }
+        },
+        {
+          "operationId": "resizeLeaseMemory",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/memory",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "memoryMb": 0
+          },
+          "status": 200,
+          "file": "a-running-release-lease/resizeLeaseMemory.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
         }
       ]
     },
@@ -2433,6 +2617,107 @@
             "ids": [],
             "instants": [],
             "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a standing release preparer",
+      "slug": "a-standing-release-preparer",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "leaseId": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteReleasePreparer",
+          "method": "DELETE",
+          "path": "/system/api/release-preparer",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-standing-release-preparer/deleteReleasePreparer.json",
+          "frozen": {
+            "ids": [
+              "$.leases[*].id",
+              "$.leases[*].pinTargetId",
+              "$.leases[*].targetId"
+            ],
+            "instants": [
+              "$.leases[*].requestedAt",
+              "$.leases[*].grantedAt",
+              "$.leases[*].startedAt"
+            ],
+            "strings": [
+              "$.leases[*].ownerRef"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getReleasePreparer",
+          "method": "GET",
+          "path": "/system/api/release-preparer",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-standing-release-preparer/getReleasePreparer.json",
+          "frozen": {
+            "ids": [
+              "$.leases[*].id",
+              "$.leases[*].pinTargetId",
+              "$.leases[*].targetId"
+            ],
+            "instants": [
+              "$.updatedAt",
+              "$.leases[*].requestedAt",
+              "$.leases[*].grantedAt",
+              "$.leases[*].startedAt"
+            ],
+            "strings": [
+              "$.leases[*].ownerRef"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "putReleasePreparer",
+          "method": "PUT",
+          "path": "/system/api/release-preparer",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/build-images/maven:2026.1",
+              "user": "1000",
+              "env": {
+                "QITS_TOKEN": "qits_tok_preparer"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-standing-release-preparer/putReleasePreparer.json",
+          "frozen": {
+            "ids": [
+              "$.leases[*].id",
+              "$.leases[*].pinTargetId",
+              "$.leases[*].targetId"
+            ],
+            "instants": [
+              "$.updatedAt",
+              "$.leases[*].requestedAt",
+              "$.leases[*].grantedAt",
+              "$.leases[*].startedAt"
+            ],
+            "strings": [
+              "$.leases[*].ownerRef"
+            ],
             "listFilteredTo": null
           }
         }

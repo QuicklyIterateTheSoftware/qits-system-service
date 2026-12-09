@@ -182,6 +182,18 @@ public final class FakeTargetRunner implements AutoCloseable {
     answering.set(answer);
   }
 
+  private final AtomicReference<Function<eu.wohlben.qits.systemrunner.protocol.Exec,
+          eu.wohlben.qits.systemrunner.protocol.ExecResult>>
+      answeringExec = new AtomicReference<>();
+
+  /** As {@link #answering}, for {@code exec} frames (qits-3601); null keeps them for {@link #await}. */
+  public void answeringExec(
+      Function<eu.wohlben.qits.systemrunner.protocol.Exec,
+              eu.wohlben.qits.systemrunner.protocol.ExecResult>
+          answer) {
+    answeringExec.set(answer);
+  }
+
   /** Answers a {@code docker} request as the runner would. */
   public void dockerResult(Docker request, DockerStatus status, String body) {
     send(new DockerResult(request.requestId(), status, body, false, null, null));
@@ -318,8 +330,18 @@ public final class FakeTargetRunner implements AutoCloseable {
           }
           RunnerMessage message = CODEC.decode(frame);
           Function<Docker, DockerResult> answer = answering.get();
+          var execAnswer = answeringExec.get();
           if (answer != null && message instanceof Docker request) {
             CompletableFuture.runAsync(() -> autoAnswer(answer, request));
+          } else if (execAnswer != null
+              && message instanceof eu.wohlben.qits.systemrunner.protocol.Exec exec) {
+            CompletableFuture.runAsync(
+                () -> {
+                  var result = execAnswer.apply(exec);
+                  if (result != null) {
+                    send(result);
+                  }
+                });
           } else {
             inbox.add(message);
           }

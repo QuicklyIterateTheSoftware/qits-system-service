@@ -320,9 +320,150 @@ public class Leases {
     return (ObjectNode) LeaseSpecs.canonical(limited);
   }
 
+  /**
+   * <b>A RELEASE lease's memory, resized in place</b> (qits-3601). QUEUED: it is simply asked for
+   * {@code memoryMb} instead. GRANTED or RUNNING: a size at or below what it holds is applied at
+   * once, and any growth still waiting is dropped; a larger size waits for room in its target's
+   * release memory, in the queue with the QUEUED RELEASE leases at the time it was asked, while the
+   * lease keeps RUNNING with what it holds ({@code releaseMemoryRequested} says what it waits for).
+   * A growth asked again while it waits keeps its place. The runner applies the new limit to the
+   * running container ({@code docker update}), never recreating it. Its owner alone.
+   *
+   * @throws TargetRefusal 400 for a negative size; 403 NOT_YOUR_LEASE; 404; 409
+   *     NOT_A_RELEASE_LEASE, LEASE_IS_PREPARER, or LEASE_NOT_RUNNING once it is past running
+   */
+  public Lease resize(UUID id, String ownerApp, Integer memoryMb) {
+    if (memoryMb == null || memoryMb < 0) {
+      throw TargetRefusal.badRequest("memoryMb is the MB of release memory the lease takes, 0 or more");
+    }
+    owned(id, ownerApp);
+    boolean[] applied = {false};
+    Lease resized =
+        QuarkusTransaction.requiringNew()
+            .call(
+                () -> {
+                  Lease lease = Lease.findById(id, LockModeType.PESSIMISTIC_WRITE);
+                  if (lease == null) {
+                    throw TargetRefusal.notFound("No lease " + id);
+                  }
+                  if (lease.slotType != SlotType.RELEASE) {
+                    throw TargetRefusal.conflict(
+                        TargetRefusal.NOT_A_RELEASE_LEASE,
+                        "Lease " + id + " is " + lease.slotType + "; only RELEASE memory is resized");
+                  }
+                  if (lease.preparer()) {
+                    throw TargetRefusal.conflict(
+                        TargetRefusal.LEASE_IS_PREPARER,
+                        "Lease " + id + " is a release preparer; its memory is fixed");
+                  }
+                  switch (lease.state) {
+                    case QUEUED -> {
+                      lease.releaseMemory = memoryMb;
+                      ObjectNode spec =
+                          releaseLimit((ObjectNode) LeaseSpecs.parse(lease.spec), memoryMb);
+                      lease.spec = LeaseSpecs.text(spec);
+                      lease.specHash = LeaseSpecs.hash(spec);
+                    }
+                    case GRANTED, RUNNING -> {
+                      if (memoryMb <= lease.releaseUnits()) {
+                        applied[0] = lease.releaseUnits() != memoryMb;
+                        lease.releaseMemory = memoryMb;
+                        lease.releaseMemoryRequested = null;
+                        lease.releaseMemoryRequestedAt = null;
+                        if (lease.detail != null && lease.detail.startsWith("waits to grow")) {
+                          lease.detail = null;
+                        }
+                      } else if (!Objects.equals(lease.releaseMemoryRequested, memoryMb)) {
+                        if (lease.releaseMemoryRequested == null) {
+                          lease.releaseMemoryRequestedAt = Instant.now();
+                        }
+                        lease.releaseMemoryRequested = memoryMb;
+                      }
+                    }
+                    default ->
+                        throw TargetRefusal.conflict(
+                            TargetRefusal.LEASE_NOT_RUNNING,
+                            "Lease " + id + " is " + lease.state + "; its memory is not resized");
+                  }
+                  return lease;
+                });
+    LOG.infof(
+        "%s resized lease %s (%s) to %d MB: holds %d, waits for %s",
+        ownerApp,
+        id,
+        resized.ownerRef,
+        memoryMb,
+        resized.releaseUnits(),
+        resized.releaseMemoryRequested == null ? "nothing" : resized.releaseMemoryRequested + " MB");
+    events.leaseChanged(resized);
+    if (applied[0]) {
+      allocation.estateChanged(resized.targetId);
+    }
+    allocation.requestPass();
+    return resized;
+  }
+
+  /**
+   * A target's standing release preparer (qits-3601), QUEUED and pinned there: a RELEASE lease of
+   * {@code ownerApp} with role PREPARER, owner ref {@code preparer-<target id>}, no work key, 0 MB
+   * of release memory and {@code spec} as given (its limit is the preparer's fixed one). {@link
+   * ReleasePreparers} alone makes them.
+   *
+   * @throws TargetRefusal 409 LEASE_EXISTS while that target still has one that has not ENDED
+   */
+  Lease createPreparer(String ownerApp, UUID targetId, ObjectNode spec) {
+    String ownerRef = ReleasePreparers.OWNER_REF_PREFIX + targetId;
+    Lease created;
+    try {
+      created =
+          QuarkusTransaction.requiringNew()
+              .call(
+                  () -> {
+                    if (Lease.count(
+                            "ownerApp = ?1 and ownerRef = ?2 and state <> ?3",
+                            ownerApp,
+                            ownerRef,
+                            LeaseState.ENDED)
+                        > 0) {
+                      throw leaseExists(ownerApp, ownerRef);
+                    }
+                    Lease lease = new Lease();
+                    lease.id = Ids.newId();
+                    lease.slotType = SlotType.RELEASE;
+                    lease.ownerApp = ownerApp;
+                    lease.ownerRef = ownerRef;
+                    lease.pinTargetId = targetId;
+                    lease.releaseMemory = 0;
+                    lease.role = Lease.PREPARER;
+                    lease.state = LeaseState.QUEUED;
+                    lease.spec = LeaseSpecs.text(spec);
+                    lease.specHash = LeaseSpecs.hash(spec);
+                    lease.requestedAt = Instant.now();
+                    lease.persistAndFlush();
+                    return lease;
+                  });
+    } catch (PersistenceException raced) {
+      throw leaseExists(ownerApp, ownerRef);
+    }
+    LOG.infof("%s's release preparer %s asked for target %s", ownerApp, created.id, targetId);
+    events.leaseChanged(created);
+    allocation.requestPass();
+    return created;
+  }
+
+  /** An end by the system itself (qits-3601): a release preparer no longer wanted. */
+  Lease endBySystem(UUID id, String detail) {
+    return endOne(id, false, detail).lease();
+  }
+
   /** A roll: the new spec, a new hash, and the runner recreates the container. */
   public Lease replaceSpec(UUID id, String ownerApp, JsonNode given) {
     Lease current = owned(id, ownerApp);
+    if (current.preparer()) {
+      throw TargetRefusal.conflict(
+          TargetRefusal.LEASE_IS_PREPARER,
+          "Lease " + id + " is a release preparer; its spec is PUT /release-preparer's");
+    }
     ObjectNode spec =
         releaseLimit(
             LeaseSpecs.require(given, current.slotType, config.slotImages()),
@@ -817,7 +958,7 @@ public class Leases {
 
   /**
    * The leases {@link #abandon} may settle, in id order: every RUNNING CI or RELEASE lease (qits-3371)
-   * and every ENDING one,
+   * but a release preparer (qits-3601: it stands; its runner brings it back) and every ENDING one,
    * whatever its type. A RUNNING WORKSPACE, DESK or AGENT lease is left out: its container holds an
    * agent session that outlives an edge outage, and settling it would have the returning runner remove it.
    * A GRANTED lease is left out too: a CI one has no work key, so {@link #requeue} has it back in the
@@ -828,8 +969,8 @@ public class Leases {
         .call(
             () ->
                 Lease.<Lease>find(
-                        "targetId is not null and (state = ?1 or (state = ?2 and slotType in ?3))"
-                            + " order by id",
+                        "targetId is not null and (state = ?1 or (state = ?2 and slotType in ?3"
+                            + " and role is null)) order by id",
                         LeaseState.ENDING,
                         LeaseState.RUNNING,
                         List.of(SlotType.CI, SlotType.RELEASE))
@@ -866,7 +1007,8 @@ public class Leases {
                   switch (lease.state) {
                     case RUNNING -> {
                       // qits-3371: a release step is a run like a CI step; its volume stays.
-                      if (lease.slotType != SlotType.CI && lease.slotType != SlotType.RELEASE) {
+                      if ((lease.slotType != SlotType.CI && lease.slotType != SlotType.RELEASE)
+                          || lease.preparer()) {
                         return null;
                       }
                       lease.state = LeaseState.FAILED;
@@ -928,7 +1070,36 @@ public class Leases {
       Long memoryPeakBytes,
       Boolean oomKilled,
       List<String> resolvers,
-      Boolean resolversStale) {
+      Boolean resolversStale,
+      Long memoryLimitBytes) {
+
+    /** A report without the container's memory limit: the shape before qits-3601. */
+    public Held(
+        UUID leaseId,
+        String state,
+        String specHash,
+        Integer exitCode,
+        String detail,
+        Long oomKills,
+        Long oomEvents,
+        Long memoryPeakBytes,
+        Boolean oomKilled,
+        List<String> resolvers,
+        Boolean resolversStale) {
+      this(
+          leaseId,
+          state,
+          specHash,
+          exitCode,
+          detail,
+          oomKills,
+          oomEvents,
+          memoryPeakBytes,
+          oomKilled,
+          resolvers,
+          resolversStale,
+          null);
+    }
 
     /**
      * A report without the resolvers (qits-2091): both null, which leaves the stored ones as they
@@ -954,6 +1125,7 @@ public class Leases {
           oomEvents,
           memoryPeakBytes,
           oomKilled,
+          null,
           null,
           null);
     }
@@ -1044,6 +1216,7 @@ public class Leases {
                       credited.add(lease.id);
                     }
                     recordResolvers(lease, report);
+                    recordMemoryLimit(lease, report);
                     before.put(lease.id, lease.state);
                     if (transition(lease, report, now) | killed) {
                       moved.add(lease);
@@ -1228,6 +1401,21 @@ public class Leases {
       wrote = true;
     }
     return wrote;
+  }
+
+  /**
+   * A report's container memory limit onto its lease's row (qits-3601): what the runner applied, so
+   * a resize can be seen to have landed. Null (an exited container, a runner before qits-3601)
+   * leaves the stored one. Never a change: it publishes nothing. True when it wrote.
+   */
+  static boolean recordMemoryLimit(Lease lease, Held report) {
+    if (report == null
+        || report.memoryLimitBytes() == null
+        || report.memoryLimitBytes().equals(lease.memoryLimitBytes)) {
+      return false;
+    }
+    lease.memoryLimitBytes = report.memoryLimitBytes();
+    return true;
   }
 
   /** A stored resolvers column as a list; empty for null or anything that is not a JSON array. */

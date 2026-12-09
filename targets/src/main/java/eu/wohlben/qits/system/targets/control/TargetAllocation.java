@@ -160,7 +160,15 @@ public class TargetAllocation {
         Lease.<Lease>find("state = ?1 order by id", LeaseState.QUEUED)
             .withLock(LockModeType.PESSIMISTIC_WRITE)
             .list();
-    if (queue.isEmpty()) {
+    // qits-3601: a placed RELEASE lease's growth waits in the same queue, on its own target
+    List<Lease> growing =
+        Lease.<Lease>find(
+                "state in ?1 and releaseMemoryRequested is not null and targetId is not null"
+                    + " order by id",
+                Set.of(LeaseState.GRANTED, LeaseState.RUNNING))
+            .withLock(LockModeType.PESSIMISTIC_WRITE)
+            .list();
+    if (queue.isEmpty() && growing.isEmpty()) {
       return new Outcome(List.of(), List.of(), Set.of());
     }
     List<Target> rows = Target.<Target>listAll();
@@ -191,10 +199,25 @@ public class TargetAllocation {
       }
       requests.add(requestOf(lease, pinned));
     }
+    Map<UUID, Lease> grows = new HashMap<>();
+    for (Lease lease : growing) {
+      grows.put(lease.id, lease);
+      requests.add(growthOf(lease));
+    }
     List<Decision> decisions = SlotAllocator.allocate(slots, requests);
     Set<UUID> granted = new LinkedHashSet<>();
     Instant now = Instant.now();
     for (Decision decision : decisions) {
+      Lease grown = grows.get(decision.leaseId());
+      if (grown != null) {
+        if (grew(grown, decision)) {
+          changed.add(grown);
+          if (decision.granted()) {
+            granted.add(grown.targetId);
+          }
+        }
+        continue;
+      }
       Lease lease = leases.get(decision.leaseId());
       if (!decision.granted()) {
         if (setDetail(lease, decision.detail())) {
@@ -266,6 +289,44 @@ public class TargetAllocation {
                       target.maxReleaseMemory, release.getOrDefault(target.id, 0))));
     }
     return slots;
+  }
+
+  /**
+   * A waiting growth (qits-3601) as {@link SlotAllocator} places it: a RELEASE request on the
+   * lease's own target for the MB it still lacks, in the queue at the time it was asked.
+   */
+  static Request growthOf(Lease lease) {
+    int granted = lease.releaseUnits();
+    return Request.release(
+        lease.id,
+        lease.priority,
+        lease.releaseMemoryRequestedAt,
+        lease.targetId,
+        0,
+        Math.max(1, lease.releaseMemoryRequested - granted));
+  }
+
+  /** The detail of a RUNNING lease whose growth waits: why, and for how much. */
+  static String waitsToGrow(Lease lease, String why) {
+    return "waits to grow to " + lease.releaseMemoryRequested + " MB of release memory: " + why;
+  }
+
+  /**
+   * A growth's decision onto its lease: granted, the MB are its own and the wait is over; else the
+   * detail says why it waits. True when the row changed.
+   */
+  static boolean grew(Lease lease, Decision decision) {
+    if (decision.granted()) {
+      LOG.infof(
+          "Lease %s (%s of %s) grows from %d to %d MB of release memory",
+          lease.id, lease.ownerRef, lease.ownerApp, lease.releaseUnits(), lease.releaseMemoryRequested);
+      lease.releaseMemory = lease.releaseMemoryRequested;
+      lease.releaseMemoryRequested = null;
+      lease.releaseMemoryRequestedAt = null;
+      lease.detail = null;
+      return true;
+    }
+    return setDetail(lease, waitsToGrow(lease, decision.detail()));
   }
 
   /** A queued lease as {@link SlotAllocator} places it, pinned to {@code pinned} (or nothing). */
@@ -630,7 +691,23 @@ public class TargetAllocation {
       String specHash,
       String workKey,
       String adopt,
-      long generation) {}
+      long generation,
+      String memory,
+      String role) {
+
+    /** An entry with no memory of its own and no role: the shape before qits-3601. */
+    public EstateEntry(
+        UUID leaseId,
+        SlotType slotType,
+        String desired,
+        String spec,
+        String specHash,
+        String workKey,
+        String adopt,
+        long generation) {
+      this(leaseId, slotType, desired, spec, specHash, workKey, adopt, generation, null, null);
+    }
+  }
 
   /**
    * A target's whole desired state. {@code warmImages} are the full references its runner keeps
@@ -690,7 +767,9 @@ public class TargetAllocation {
                             lease.specHash,
                             lease.workKey,
                             lease.adopt,
-                            lease.generation));
+                            lease.generation,
+                            memoryOf(lease),
+                            lease.role));
                   }
                   Target target = Target.findById(targetId);
                   List<String> warm =
@@ -707,6 +786,18 @@ public class TargetAllocation {
         workVolumes.purgesOf(targetId),
         read.warmImages(),
         workVolumes.heldOf(targetId));
+  }
+
+  /**
+   * The memory limit the runner applies to a RELEASE request's container (qits-3601): its granted
+   * MB, or {@code release.checkout-memory} at 0 MB. A resize changes it in place, without a new
+   * spec. Null for a preparer (its spec holds its fixed limit) and every other type.
+   */
+  String memoryOf(Lease lease) {
+    if (lease.slotType != SlotType.RELEASE || lease.preparer() || lease.releaseMemory == null) {
+      return null;
+    }
+    return lease.releaseMemory > 0 ? lease.releaseMemory + "m" : config.release().checkoutMemory();
   }
 
   /** The estate's {@code desired} for a lease on a target; see {@link #estateOf}. */
