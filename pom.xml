@@ -117,7 +117,7 @@
              plumbing) reaches this service through it. qits-containers-driver is a direct
              dependency of its own, pinned above; the exclusion does not keep it out and is not meant
              to. One version for both: they are released together from qits-runner-javalib. -->
-        <qits.eventstream.version>2026.1209.80842</qits.eventstream.version>
+        <qits.eventstream.version>2026.1209.91208</qits.eventstream.version>
         <qits.db-core.version>2026.1107.191249</qits.db-core.version>
         <qits.runner.version>2026.1208.202325</qits.runner.version>
         <!-- The qits-system-runner's own frames (qits-1481): SystemRunnerProtocol, SystemRunnerCodec
@@ -130,7 +130,7 @@
              rather than reporting UNKNOWN until its first lease. Same pin qits-projects-service
              carries for the refinement image, moved by qits-maintenance on maintenance/dependencies
              like any other internal pin; never by hand. -->
-        <qits.workspace-daemon-protocol.version>2026.1209.53937</qits.workspace-daemon-protocol.version>
+        <qits.workspace-daemon-protocol.version>2026.1209.81625</qits.workspace-daemon-protocol.version>
         <!-- THE NODE MIRROR'S IMAGE (qits-3010): qits-mirror-node-daemon's qits-mirror-node-image
              carries MirrorNodeImage.VERSION, the qits/qits-mirror-node tag of the release that
              published it, and every ack with nodeMirror on names that image unless a deployment
