@@ -25,6 +25,8 @@ contracts:
   # And against qits-projects (qits-2907): the project listing a lease event's slug is read from,
   # `qits-system-service_qits-projects-service.json`; `contracts/ProjectsConsumerPactTest` writes it.
   pacts:
+    # qits-3258: qits-certificates-client's fetch (contracts/CertificatesPactTest).
+    qits-certificates-service: { packages: [maven] }
     qits-idp-service: { packages: [maven] }
     qits-projects-service: { packages: [maven] }
 # THE SITE IS SPELLED, AND IT NAMES THE COMPONENT. `true` derives it from the REPOSITORY name,
