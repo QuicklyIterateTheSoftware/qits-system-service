@@ -165,7 +165,7 @@
              qits jar, so qits-maintenance bumps it when the consumer releases a changed pact (its
              PomParser reads pins regardless of scope, and records this property as the line to
              edit). Named like every pact pin on the estate: the artifactId without its `qits-`. -->
-        <qits.landing-app-pacts-qits-system-service.version>2026.1208.225953</qits.landing-app-pacts-qits-system-service.version>
+        <qits.landing-app-pacts-qits-system-service.version>2026.1209.193247</qits.landing-app-pacts-qits-system-service.version>
         <qits.maintenance-service-pacts-qits-system-service.version>2026.1124.31628</qits.maintenance-service-pacts-qits-system-service.version>
         <qits.projects-service-pacts-qits-system-service.version>2026.1207.35144</qits.projects-service-pacts-qits-system-service.version>
         <qits.bootstrap-cli-pacts-qits-system-service.version>2026.1205.160033</qits.bootstrap-cli-pacts-qits-system-service.version>
