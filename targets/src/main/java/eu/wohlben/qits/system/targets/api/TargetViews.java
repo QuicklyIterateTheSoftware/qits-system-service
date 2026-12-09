@@ -204,8 +204,41 @@ public class TargetViews {
                       + " Null until a loginState arrived on the current connection")
           String loginCommand,
       String kimiLoginCommand,
-      boolean connected,
-      Instant connectedSince,
+      @Schema(
+              description =
+                  "Whether a connection serves the target: it takes new leases. False while it"
+                      + " upgrades (connectionState UPGRADING)")
+          boolean connected,
+      @Schema(
+              description =
+                  "Since when the target has held a socket without a break; null while it holds"
+                      + " none. An upgrading runner holds one, so this keeps running through an"
+                      + " upgrade")
+          Instant connectedSince,
+      @Schema(
+              description =
+                  "How the target's connection reads (qits-3630): CONNECTED when a connection"
+                      + " serves it (connected true); UPGRADING when none does and an open"
+                      + " connection was told to upgrade and drains: its runner is online, runs its"
+                      + " leases to their end and takes no new ones until its successor says hello"
+                      + " at the pin; DISCONNECTED otherwise",
+              enumeration = {"CONNECTED", "UPGRADING", "DISCONNECTED"})
+          String connectionState,
+      @Schema(
+              description =
+                  "The runner version the upgrading connection said; null unless connectionState"
+                      + " is UPGRADING")
+          String upgradingFrom,
+      @Schema(
+              description =
+                  "The pinned runner version the upgrading connection was told to upgrade to; null"
+                      + " unless connectionState is UPGRADING")
+          String upgradingTo,
+      @Schema(
+              description =
+                  "When the upgrading connection was told to upgrade; null unless connectionState"
+                      + " is UPGRADING")
+          Instant upgradingSince,
       boolean quarantined,
       String quarantineReason,
       Instant quarantinedAt,
@@ -564,6 +597,7 @@ public class TargetViews {
   // --- mapping ----------------------------------------------------------------------------------
 
   public TargetDto view(Target target, Map<SlotType, Integer> used) {
+    TargetRegistry.Connection connection = registry.connection(target.id);
     return new TargetDto(
         target.id,
         target.name,
@@ -584,8 +618,12 @@ public class TargetViews {
         target.credentialVolume,
         loginCommand.claude(target),
         loginCommand.kimi(target),
-        registry.connected(target.id),
+        connection.state() == TargetRegistry.ConnectionState.CONNECTED,
         registry.connectedSince(target.id),
+        connection.state().name(),
+        connection.upgradingFrom(),
+        connection.upgradingTo(),
+        connection.upgradingSince(),
         target.quarantined(),
         target.quarantineReason,
         target.quarantinedAt,

@@ -120,6 +120,8 @@ import org.jboss.logging.Logger;
  * the outcome rather than the path is what keeps {@code onHello}'s early returns (an upgrade, an
  * unconfigured runner image) and {@code settle}'s replacement from each needing a rule of their own;
  * a comparison made while a {@code hello} is still in flight is deferred to the one it ends with.
+ * What is compared is the {@link ConnectionState} (qits-3630), so a runner that drains to upgrade
+ * is announced UPGRADING, not merely not served, and its last close after that is announced too.
  */
 @Startup
 @ApplicationScoped
@@ -199,14 +201,17 @@ public class TargetRegistry implements TargetPresence {
   private final Instant started = Instant.now();
 
   /**
-   * The targets last announced as served, with the version their serving runner said; absent is
-   * last announced as not served (or never). Changed only inside {@link #announceConnection}'s
+   * The targets last announced as served or upgrading, with the version their runner said; absent
+   * is last announced as disconnected (or never). Changed only inside {@link #announceConnection}'s
    * {@code compute}, which is what makes two racing changes to one target announce a flip once.
    */
   private final ConcurrentHashMap<UUID, Announced> announced = new ConcurrentHashMap<>();
 
-  /** What was announced for a served target: the runner version its serving connection said. */
-  private record Announced(String runnerVersion) {}
+  /**
+   * What was announced for a target: its state (never DISCONNECTED: that one is absent), and the
+   * runner version its serving or draining connection said.
+   */
+  private record Announced(ConnectionState state, String runnerVersion) {}
 
   private final ScheduledExecutorService pushes =
       Executors.newScheduledThreadPool(
@@ -236,6 +241,13 @@ public class TargetRegistry implements TargetPresence {
      */
     private volatile boolean greeting;
     private volatile String runnerVersion;
+    /**
+     * The pin this connection was sent {@link Upgrade} to, and when (qits-3630); null while it was
+     * sent none. What makes a draining connection read as {@link ConnectionState#UPGRADING}.
+     */
+    private volatile String upgradingTo;
+
+    private volatile Instant upgradeRequestedAt;
     private volatile Instant seenWrittenAt;
     /**
      * When this connection last sent a frame — any frame, a heartbeat included — or was admitted
@@ -385,6 +397,8 @@ public class TargetRegistry implements TargetPresence {
       LOG.infof(
           "Target %s said hello as %s and the pin is %s; upgrading it to %s",
           row.name, hello.runnerVersion(), pin.orElseThrow(), image);
+      session.upgradingTo = pin.orElseThrow();
+      session.upgradeRequestedAt = Instant.now();
       send(session, new Upgrade(pin.orElseThrow(), image, null));
       if (speaks) {
         send(session, ack(session, row, 0));
@@ -726,6 +740,57 @@ public class TargetRegistry implements TargetPresence {
     return session == null ? OptionalLong.empty() : OptionalLong.of(session.order);
   }
 
+  /** How a target's connection reads (qits-3630). */
+  public enum ConnectionState {
+    /** A connection serves it: it takes new leases ({@link #connected}). */
+    CONNECTED,
+    /**
+     * None serves it, and an open connection was told to upgrade and drains: its runner is online,
+     * runs its leases to their end and takes no new ones until its successor says hello at the pin.
+     */
+    UPGRADING,
+    /** Neither. */
+    DISCONNECTED
+  }
+
+  /**
+   * A target's {@link ConnectionState}; the other three are set only for {@link
+   * ConnectionState#UPGRADING}: the version the draining runner said, the pin it was told to
+   * upgrade to, and when it was told.
+   */
+  public record Connection(
+      ConnectionState state, String upgradingFrom, String upgradingTo, Instant upgradingSince) {
+
+    static final Connection CONNECTED = new Connection(ConnectionState.CONNECTED, null, null, null);
+
+    static final Connection DISCONNECTED =
+        new Connection(ConnectionState.DISCONNECTED, null, null, null);
+  }
+
+  /**
+   * The target's connection state (qits-3630). {@link #connected} keeps its meaning — takes new
+   * leases — and this tells an upgrading runner, which takes none, from one that is gone: the
+   * newest open connection that was sent {@link Upgrade} and drains makes it UPGRADING.
+   */
+  public Connection connection(UUID targetId) {
+    if (serving(targetId) != null) {
+      return Connection.CONNECTED;
+    }
+    Session upgrading = null;
+    for (Session session : open(targetId)) {
+      if (session.draining && session.upgradingTo != null) {
+        upgrading = session;
+      }
+    }
+    return upgrading == null
+        ? Connection.DISCONNECTED
+        : new Connection(
+            ConnectionState.UPGRADING,
+            upgrading.runnerVersion,
+            upgrading.upgradingTo,
+            upgrading.upgradeRequestedAt);
+  }
+
   /** Since when it has held a socket without a break; null while it holds none. */
   public Instant connectedSince(UUID targetId) {
     return targetId == null || open(targetId).isEmpty() ? null : connectedSince.get(targetId);
@@ -985,8 +1050,10 @@ public class TargetRegistry implements TargetPresence {
   }
 
   /**
-   * Announces {@code TargetConnectionChanged} when whether {@code targetId} is served differs from
-   * what was last announced for it, and records the new value. Called after every change to the
+   * Announces {@code TargetConnectionChanged} when the target's {@link ConnectionState} differs from
+   * what was last announced for it, and records the new value (qits-3630: before it, only whether
+   * it was served; CONNECTED to UPGRADING still says {@code connected: false}, and UPGRADING to
+   * DISCONNECTED now says it a second time, with the state that tells them apart). Called after every change to the
    * target's sessions; a call that finds nothing changed is a no-op, which is why a handover, where
    * some connection serves at every call, publishes nothing. On {@code false} the version is the one
    * announced with the {@code true} before it: the connection that stopped serving is gone by now.
@@ -1004,16 +1071,28 @@ public class TargetRegistry implements TargetPresence {
           if (open(id).stream().anyMatch(s -> s.greeting)) {
             return was;
           }
-          Session now = serving(id);
-          if (now != null && was == null) {
-            events.connectionChanged(id, targetName, true, now.runnerVersion);
-            return new Announced(now.runnerVersion);
+          Session serving = serving(id);
+          Connection now = serving != null ? Connection.CONNECTED : connection(id);
+          ConnectionState before = was == null ? ConnectionState.DISCONNECTED : was.state();
+          if (now.state() == before) {
+            return was;
           }
-          if (now == null && was != null) {
-            events.connectionChanged(id, targetName, false, was.runnerVersion());
-            return null;
-          }
-          return was;
+          String version =
+              switch (now.state()) {
+                case CONNECTED -> serving.runnerVersion;
+                case UPGRADING -> now.upgradingFrom();
+                case DISCONNECTED -> was.runnerVersion();
+              };
+          events.connectionChanged(
+              id,
+              targetName,
+              now.state() == ConnectionState.CONNECTED,
+              now.state().name(),
+              now.upgradingTo(),
+              version);
+          return now.state() == ConnectionState.DISCONNECTED
+              ? null
+              : new Announced(now.state(), version);
         });
   }
 

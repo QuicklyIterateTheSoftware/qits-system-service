@@ -161,15 +161,27 @@ public class TargetEvents {
   }
 
   /**
-   * {@link TargetConnectionChanged}: whether the target is served flipped to {@code connected}.
+   * {@link TargetConnectionChanged}: the target's connection state changed to {@code
+   * connectionState}; {@code connected} is whether it is served (CONNECTED).
    * The registry decides when ({@code TargetRegistry}), comparing before and after each change to
    * its sessions; this only says it.
    */
   public void connectionChanged(
-      UUID targetId, String targetName, boolean connected, String runnerVersion) {
+      UUID targetId,
+      String targetName,
+      boolean connected,
+      String connectionState,
+      String upgradingTo,
+      String runnerVersion) {
     announce(
         new TargetConnectionChanged(
-            targetId.toString(), targetName, connected, runnerVersion, Instant.now()));
+            targetId.toString(),
+            targetName,
+            connected,
+            connectionState,
+            upgradingTo,
+            runnerVersion,
+            Instant.now()));
   }
 
   /**

@@ -15,8 +15,17 @@ import java.util.UUID;
  * reconnect grace: a target dropped a moment ago is {@code connected: false} here even while its
  * leases are still left alone.
  *
- * <p>{@code runnerVersion} is the version the serving runner said in its {@code hello}; on {@code
- * connected: false} the version of the connection that stopped serving, and null when none is known.
+ * <p><b>{@code connectionState} tells the two {@code connected: false} apart</b> (qits-3630):
+ * {@code CONNECTED}, {@code UPGRADING} or {@code DISCONNECTED}, as the target view's field of that
+ * name. UPGRADING is a runner that was told to upgrade to {@code upgradingTo} (null in every other
+ * state) and drains: online, running its leases, taking no new ones. The event is published when
+ * the state changes, so a drain is announced UPGRADING and the close that may follow it
+ * DISCONNECTED: two {@code connected: false} in a row. {@code connected} is {@code connectionState
+ * == CONNECTED}, as before.
+ *
+ * <p>{@code runnerVersion} is the version the serving runner said in its {@code hello}; on
+ * UPGRADING the draining runner's; on DISCONNECTED the version of the connection that stopped
+ * serving or draining, and null when none is known.
  *
  * <p>{@code targetName}, not {@code name}: {@link QitsEvent#name()} defaults to {@link
  * QitsEvent#signature()} — the simple class name, which is what a subscriber selects on and what
@@ -28,6 +37,8 @@ public record TargetConnectionChanged(
     String targetId,
     String targetName,
     boolean connected,
+    String connectionState,
+    String upgradingTo,
     String runnerVersion,
     Instant occurredAt)
     implements QitsEvent {
@@ -42,8 +53,18 @@ public record TargetConnectionChanged(
       String targetId,
       String targetName,
       boolean connected,
+      String connectionState,
+      String upgradingTo,
       String runnerVersion,
       Instant occurredAt) {
-    this(null, targetId, targetName, connected, runnerVersion, occurredAt);
+    this(
+        null,
+        targetId,
+        targetName,
+        connected,
+        connectionState,
+        upgradingTo,
+        runnerVersion,
+        occurredAt);
   }
 }

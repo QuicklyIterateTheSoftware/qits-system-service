@@ -1,10 +1,16 @@
 package eu.wohlben.qits.system.targets;
 
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import eu.wohlben.qits.runner.protocol.Ack;
+import eu.wohlben.qits.runner.protocol.Retire;
 import eu.wohlben.qits.runner.protocol.RunnerWire;
 import eu.wohlben.qits.runner.protocol.Upgrade;
 import eu.wohlben.qits.system.targets.events.TargetConnectionChanged;
@@ -13,6 +19,7 @@ import eu.wohlben.qits.systemrunner.protocol.Estate;
 import eu.wohlben.qits.systemrunner.protocol.SystemRunnerBinary;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
 import java.net.URI;
 import java.time.Duration;
@@ -77,6 +84,26 @@ class TargetConnectionEventsTest {
     return runner;
   }
 
+  /** The target's view, as {@code GET /system/api/targets/{id}} answers it. */
+  private ValidatableResponse view() {
+    return given()
+        .header("Authorization", ContractBearers.bearer("an-operator", "qits:admin"))
+        .get("/system/api/targets/" + target)
+        .then()
+        .statusCode(200);
+  }
+
+  /** Dials at a version that is not the pin: told to upgrade, acked with no slots, draining. */
+  private FakeTargetRunner upgradingRunner() throws InterruptedException {
+    FakeTargetRunner runner = FakeTargetRunner.dial(base, BEARER);
+    runner.hello(OLD_VERSION, 4, "qits-system-runner-dot-claude-lab");
+    assertEquals(SystemRunnerBinary.VERSION, runner.await(Upgrade.class).version());
+    assertEquals(0, runner.await(Ack.class).slots());
+    return runner;
+  }
+
+  private static final String OLD_VERSION = "2020.101.1";
+
   private List<TargetConnectionChanged> events(int count) throws InterruptedException {
     return bus.await(
         TargetConnectionChanged.class, e -> e.targetId().equals(target.toString()), count, SETTLE);
@@ -108,6 +135,76 @@ class TargetConnectionEventsTest {
         SystemRunnerBinary.VERSION,
         gone.runnerVersion(),
         "the version is the one the connection that stopped serving said");
+  }
+
+  @Test
+  void aTargetWithNoOpenConnectionReadsDisconnected() {
+    view()
+        .body("connected", equalTo(false))
+        .body("connectionState", equalTo("DISCONNECTED"))
+        .body("upgradingFrom", nullValue())
+        .body("upgradingTo", nullValue())
+        .body("upgradingSince", nullValue())
+        .body("connectedSince", nullValue());
+  }
+
+  /**
+   * qits-3630: a runner told to upgrade drains — online, taking no new leases. It reads UPGRADING,
+   * not disconnected, from its version to the pin, and keeps its connectedSince; its close after
+   * that is announced DISCONNECTED.
+   */
+  @Test
+  void aDrainingRunnerReadsUpgradingFromItsVersionToThePin() throws Exception {
+    FakeTargetRunner stale = upgradingRunner();
+    List<TargetConnectionChanged> events = events(1);
+    assertEquals(1, events.size(), events.toString());
+    TargetConnectionChanged upgrading = events.get(0);
+    assertFalse(upgrading.connected(), "a draining runner takes no new leases");
+    assertEquals("UPGRADING", upgrading.connectionState());
+    assertEquals(SystemRunnerBinary.VERSION, upgrading.upgradingTo());
+    assertEquals(OLD_VERSION, upgrading.runnerVersion());
+
+    view()
+        .body("connected", equalTo(false))
+        .body("connectionState", equalTo("UPGRADING"))
+        .body("upgradingFrom", equalTo(OLD_VERSION))
+        .body("upgradingTo", equalTo(SystemRunnerBinary.VERSION))
+        .body("upgradingSince", notNullValue())
+        .body("connectedSince", notNullValue());
+
+    stale.close();
+    events = events(2);
+    assertEquals(2, events.size(), events.toString());
+    TargetConnectionChanged gone = events.get(1);
+    assertFalse(gone.connected());
+    assertEquals("DISCONNECTED", gone.connectionState());
+    assertNull(gone.upgradingTo());
+    assertEquals(OLD_VERSION, gone.runnerVersion());
+    view().body("connectionState", equalTo("DISCONNECTED")).body("upgradingTo", nullValue());
+  }
+
+  /** qits-3630: the successor's hello at the pin ends the upgrade: CONNECTED, announced true. */
+  @Test
+  void theSuccessorAtThePinEndsTheUpgrade() throws Exception {
+    try (FakeTargetRunner stale = upgradingRunner()) {
+      assertEquals("UPGRADING", events(1).get(0).connectionState());
+      try (FakeTargetRunner successor = servingRunner()) {
+        stale.await(Retire.class);
+        List<TargetConnectionChanged> events = events(2);
+        assertEquals(2, events.size(), events.toString());
+        TargetConnectionChanged connected = events.get(1);
+        assertTrue(connected.connected());
+        assertEquals("CONNECTED", connected.connectionState());
+        assertNull(connected.upgradingTo());
+        assertEquals(SystemRunnerBinary.VERSION, connected.runnerVersion());
+        view()
+            .body("connected", equalTo(true))
+            .body("connectionState", equalTo("CONNECTED"))
+            .body("upgradingFrom", nullValue())
+            .body("upgradingTo", nullValue())
+            .body("upgradingSince", nullValue());
+      }
+    }
   }
 
   @Test

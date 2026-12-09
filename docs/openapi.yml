@@ -1183,8 +1183,38 @@ components:
           type: string
         connected:
           type: boolean
+          description: "Whether a connection serves the target: it takes new leases.\
+            \ False while it upgrades (connectionState UPGRADING)"
         connectedSince:
           $ref: "#/components/schemas/Instant"
+          description: "Since when the target has held a socket without a break; null\
+            \ while it holds none. An upgrading runner holds one, so this keeps running\
+            \ through an upgrade"
+          type: string
+        connectionState:
+          type: string
+          description: "How the target's connection reads (qits-3630): CONNECTED when\
+            \ a connection serves it (connected true); UPGRADING when none does and\
+            \ an open connection was told to upgrade and drains: its runner is online,\
+            \ runs its leases to their end and takes no new ones until its successor\
+            \ says hello at the pin; DISCONNECTED otherwise"
+          enum:
+          - CONNECTED
+          - UPGRADING
+          - DISCONNECTED
+        upgradingFrom:
+          type: string
+          description: The runner version the upgrading connection said; null unless
+            connectionState is UPGRADING
+        upgradingTo:
+          type: string
+          description: The pinned runner version the upgrading connection was told
+            to upgrade to; null unless connectionState is UPGRADING
+        upgradingSince:
+          $ref: "#/components/schemas/Instant"
+          description: When the upgrading connection was told to upgrade; null unless
+            connectionState is UPGRADING
+          type: string
         quarantined:
           type: boolean
         quarantineReason:
@@ -4179,4 +4209,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1209.91120
+  version: 2026.1209.124724

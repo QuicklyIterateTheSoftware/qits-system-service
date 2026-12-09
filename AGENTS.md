@@ -240,6 +240,12 @@ of the registry first (`onClose`), then closed `SILENT` — on a `silence-check-
 the suite, which calls it with its own clock, `LeaseEndingDisconnectTest`). A frame on a dropped
 session is ignored.
 
+**`connected` means takes new leases; `connectionState` says why not** (qits-3630). A runner told
+to upgrade drains: online, running its leases, granted nothing, so `connected` is false. The target
+view's `connectionState` (`TargetRegistry.connection`) reads it UPGRADING, with `upgradingFrom`,
+`upgradingTo` and `upgradingSince`, not DISCONNECTED; `TargetConnectionChanged` is published on each
+change of that state and carries it. Allocation and every other API keep reading `connected`.
+
 **Docker on a target is a request/answer pair on the runner socket, and every call is audited**
 (epic qits-1621). `runner/TargetDocker` sends `Docker` and waits on a future keyed by `requestId`
 that the socket's `DockerResult` dispatch completes — only for the target it went to; the REST

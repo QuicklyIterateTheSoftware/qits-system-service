@@ -125,7 +125,13 @@ class TargetEventsReflectionTest {
           new TargetLoginChanged(
               "target-1", "runner-1", "PRESENT", "ABSENT", "2026-10-26T18:30:05Z", java.time.Instant.now()),
           new TargetConnectionChanged(
-              "target-1", "runner-1", true, "2026.1028.124013", java.time.Instant.now()),
+              "target-1",
+              "runner-1",
+              true,
+              "CONNECTED",
+              null,
+              "2026.1028.124013",
+              java.time.Instant.now()),
           new TargetOomKilled(
               java.util.UUID.randomUUID(),
               "runner-1",
@@ -272,13 +278,20 @@ class TargetEventsReflectionTest {
 
   /**
    * qits-1674: {@link TargetConnectionChanged} round trip — its wire name is its signature, and a
-   * {@code false} with a null version binds back as itself rather than as a default.
+   * {@code false} with a null version binds back as itself rather than as a default; and
+   * qits-3630's {@code connectionState} and {@code upgradingTo} bind back too.
    */
   @Test
   void targetConnectionChangedBindsBothWays() {
     TargetConnectionChanged out =
         new TargetConnectionChanged(
-            "target-1", "runner-1", false, null, java.time.Instant.parse("2026-10-28T18:30:05Z"));
+            "target-1",
+            "runner-1",
+            false,
+            "UPGRADING",
+            "2026.1209.105353",
+            null,
+            java.time.Instant.parse("2026-10-28T18:30:05Z"));
 
     EventEnvelope envelope = EventEnvelope.of(out);
     assertEquals("TargetConnectionChanged", envelope.name());
@@ -291,5 +304,7 @@ class TargetEventsReflectionTest {
     assertEquals(out.targetName(), back.targetName());
     assertEquals(false, back.connected());
     assertEquals(null, back.runnerVersion());
+    assertEquals("UPGRADING", back.connectionState());
+    assertEquals("2026.1209.105353", back.upgradingTo());
   }
 }
