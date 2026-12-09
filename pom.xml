@@ -117,9 +117,9 @@
              plumbing) reaches this service through it. qits-containers-driver is a direct
              dependency of its own, pinned above; the exclusion does not keep it out and is not meant
              to. One version for both: they are released together from qits-runner-javalib. -->
-        <qits.eventstream.version>2026.1209.125318</qits.eventstream.version>
+        <qits.eventstream.version>2026.1209.151637</qits.eventstream.version>
         <qits.db-core.version>2026.1107.191249</qits.db-core.version>
-        <qits.runner.version>2026.1208.202325</qits.runner.version>
+        <qits.runner.version>2026.1209.151304</qits.runner.version>
         <!-- The qits-system-runner's own frames (qits-1481): SystemRunnerProtocol, SystemRunnerCodec
              and SystemRunnerBinary, whose VERSION is the runner image every target is pinned to.
              Published by qits-system-runner-daemon. -->
