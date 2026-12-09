@@ -32,7 +32,6 @@ import jakarta.inject.Inject;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -488,7 +487,10 @@ class LeaseGrantedDeadlineTest {
     Lease failed = TargetRows.reload(id);
     assertEquals(LeaseState.FAILED, failed.state);
     assertEquals(LeaseEndingDeadline.offlineSince("lab", since), failed.detail);
-    assertEquals(past.truncatedTo(ChronoUnit.MICROS), failed.endedAt);
+    // postgres keeps microseconds and rounds the clock's nanoseconds to them, either way.
+    assertTrue(
+        Duration.between(past, failed.endedAt).abs().compareTo(Duration.ofNanos(1_000)) < 0,
+        past + " vs " + failed.endedAt);
     TargetAudit audit = TargetRows.audit(id).get(0);
     assertEquals("LEASE_ABANDONED", audit.operation);
     assertEquals("FAILED", audit.outcome);
@@ -504,8 +506,9 @@ class LeaseGrantedDeadlineTest {
     TargetRows.lease(release, SlotType.RELEASE, "qits-release", "rr-1", LeaseState.GRANTED, target);
     workKey(release, "rel-x");
     grantedAt(release, since.minus(Duration.ofMinutes(20)));
-
-    Instant due = since.plus(Duration.ofMinutes(10));
+    // The deadline counts from the grant as stored: postgres rounds the clock's nanoseconds to
+    // microseconds, up as well as down, so it is read back rather than recomputed.
+    Instant due = TargetRows.reload(release).grantedAt.plus(DEADLINE);
     assertTrue(nothing(deadline.sweep(due.minusSeconds(1))));
     LeaseEndingDeadline.Swept swept = deadline.sweep(due);
     assertTrue(swept.nudged().isEmpty(), "nobody to nudge");
