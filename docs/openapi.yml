@@ -203,6 +203,14 @@ components:
             \ becomes this many MB. 0 is a checkout or dependency step: it takes no\
             \ release memory and runs under the fixed qits.system.targets.release.checkout-memory\
             \ limit"
+        repository:
+          $ref: "#/components/schemas/LeaseRepository"
+          description: "The repository a RELEASE lease is for (qits-3545): {projectId,\
+            \ name}. Refused on any other type, and unless projectId is the lease's\
+            \ own (403 REPOSITORY_NOT_IN_PROJECT). The runner then mounts that repository's\
+            \ objects from the node git mirror into the lease, read-only, at /qits-node-git/<projectId>/<name>.git/objects,\
+            \ when the mirror holds it"
+          type: object
     CreateTargetRequest:
       type: object
       required:
@@ -551,6 +559,10 @@ components:
             else null
           enum:
           - PREPARER
+        repository:
+          type: string
+          description: "The name of the repository a RELEASE lease is for, in its\
+            \ own project (qits-3545); else null"
     LeaseExec:
       type: object
       required:
@@ -668,6 +680,19 @@ components:
           description: "The position after this page, to pass back as `cursor`: every\
             \ line comes once, also when many share a timestamp (qits-3497). An opaque\
             \ token; null only when the log is empty and no position was asked"
+    LeaseRepository:
+      type: object
+      required:
+      - projectId
+      - name
+      properties:
+        projectId:
+          $ref: "#/components/schemas/UUID"
+          description: The lease's own project
+          type: string
+        name:
+          type: string
+          description: The repository's name in that project
     LogChunk:
       type: object
       properties:
@@ -1773,7 +1798,8 @@ paths:
           description: "A malformed request, IMAGE_NOT_ALLOWED, or NOT_A_RELEASE_WORK_KEY:\
             \ a RELEASE lease's work key does not start with rel-"
         "403":
-          description: "NOT_A_TENANT, or SLOT_TYPE_NOT_YOURS"
+          description: "NOT_A_TENANT, SLOT_TYPE_NOT_YOURS, or REPOSITORY_NOT_IN_PROJECT:\
+            \ the repository is not of the lease's own project"
         "409":
           description: "LEASE_EXISTS: a live lease for this ownerRef"
         "401":
@@ -4209,4 +4235,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1209.124724
+  version: 2026.1209.153859

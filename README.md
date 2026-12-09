@@ -183,7 +183,11 @@ token, so it reads dependencies only through the artifacts mirror and fetches re
 the git mirror first. The patch that starts offering it turns both on (commissioning the mirror's
 client if none is held), and a patch that turns either off while release memory is offered, or
 offers it with either turned off, is 409 `RELEASE_NEEDS_MIRRORS`. A row that already offered release
-memory without them is not changed by a patch that names neither. Offer release
+memory without them is not changed by a patch that names neither. A RELEASE lease may name the
+repository it is for, `repository: {projectId, name}`, only of its own project (403
+`REPOSITORY_NOT_IN_PROJECT`, qits-3545); the estate carries it, and the runner mounts that
+repository's objects from the node git mirror read-only at
+`/qits-node-git/<projectId>/<name>.git/objects` when the mirror holds it. Offer release
 memory only on a target whose runner runs RELEASE leases (qits-3372): an older runner refuses an
 estate that names RELEASE. The work key of a RELEASE lease and of a held volume starts with `rel-`
 (`rel-<request>`, 400 `NOT_A_RELEASE_WORK_KEY` otherwise, qits-3408), and the ack names the release

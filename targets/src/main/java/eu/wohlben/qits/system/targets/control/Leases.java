@@ -90,7 +90,26 @@ public class Leases {
       Map<String, String> adopt,
       UUID avoidTargetId,
       boolean builds,
-      Integer releaseMemory) {
+      Integer releaseMemory,
+      Repository repository) {
+
+    /** A lease that names no repository: the shape before qits-3545. */
+    public NewLease(
+        SlotType slotType,
+        String ownerRef,
+        UUID projectId,
+        String workKey,
+        int priority,
+        JsonNode spec,
+        UUID pinTargetId,
+        Map<String, String> adopt,
+        UUID avoidTargetId,
+        boolean builds,
+        Integer releaseMemory) {
+      this(
+          slotType, ownerRef, projectId, workKey, priority, spec, pinTargetId, adopt, avoidTargetId,
+          builds, releaseMemory, null);
+    }
 
     /** A lease that takes no release memory. */
     public NewLease(
@@ -127,6 +146,55 @@ public class Leases {
   }
 
   /**
+   * The repository a RELEASE lease is for (qits-3545): its project and its name. The runner mounts
+   * that repository's objects from the node git mirror into the lease, read-only, when the mirror
+   * holds it.
+   */
+  public record Repository(UUID projectId, String name) {}
+
+  /**
+   * One path segment, as the node git mirror keeps a repository ({@code <projectId>/<name>.git}):
+   * letters, digits, {@code . _ -}, never leading with a dot. The runner protocol's {@code
+   * LeaseRepository.SEGMENT}.
+   */
+  static final java.util.regex.Pattern REPOSITORY_NAME =
+      java.util.regex.Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}");
+
+  /**
+   * A RELEASE lease's repository, checked (qits-3545): absent is none. Only a RELEASE lease names
+   * one (400), with a name the mirror can hold (400), and only of the lease's own project: 403
+   * {@link TargetRefusal#REPOSITORY_NOT_IN_PROJECT} when the lease names no project or another
+   * one. Repository code is trusted (owner ruling 2026-12-09), so this is the only wall: a lease
+   * never reads another project's repositories.
+   */
+  static void requireRepository(NewLease request) {
+    Repository repository = request.repository();
+    if (repository == null) {
+      return;
+    }
+    if (request.slotType() != SlotType.RELEASE) {
+      throw TargetRefusal.badRequest("Only a RELEASE lease names a repository");
+    }
+    String name = repository.name();
+    if (name == null || !REPOSITORY_NAME.matcher(name).matches() || name.endsWith(".git")) {
+      throw TargetRefusal.badRequest(
+          "A repository name is a letter, digit, '_' or '-', then up to 199 letters, digits, '.',"
+              + " '_' or '-', and does not end in .git; not "
+              + name);
+    }
+    if (request.projectId() == null
+        || repository.projectId() == null
+        || !request.projectId().equals(repository.projectId())) {
+      throw TargetRefusal.forbidden(
+          TargetRefusal.REPOSITORY_NOT_IN_PROJECT,
+          "A lease names only a repository of its own project: the lease's project is "
+              + request.projectId()
+              + ", the repository's "
+              + repository.projectId());
+    }
+  }
+
+  /**
    * A listing's filter; null members filter nothing, except {@code state}: null is every state but
    * ENDED (qits-3035). An ENDED lease is listed only when the caller names that state. {@code
    * ownerApp} null is every owner.
@@ -159,6 +227,7 @@ public class Leases {
       throw TargetRefusal.badRequest("A CI lease keeps no work volume, so it takes no workKey");
     }
     requireReleaseMemory(request);
+    requireRepository(request);
     Map<String, String> adopt = requireAdopt(request.adopt(), request.workKey());
     ObjectNode spec =
         releaseLimit(
@@ -185,6 +254,8 @@ public class Leases {
                     lease.ownerRef = request.ownerRef();
                     lease.projectId = request.projectId();
                     lease.workKey = request.workKey();
+                    lease.repository =
+                        request.repository() == null ? null : request.repository().name();
                     lease.pinTargetId = request.pinTargetId();
                     lease.avoidTargetId = request.avoidTargetId();
                     // qits-2568: only CI sends image builds; on any other type the flag is dropped.

@@ -161,6 +161,19 @@ the estate's per-lease `memory` carries the limit, `release.checkout-memory` at 
 `release.preparer-memory`) on every target that offers release memory, from the spec of
 `/release-preparer`; an abandon never fails it. `ReleaseExecTest` holds them.
 
+**A RELEASE lease may name its repository, of its own project only** (qits-3545). `POST /leases`
+takes `repository: {projectId, name}`; `Leases.requireRepository` refuses it on any other type
+(400), a name the node git mirror cannot hold (400, the runner protocol's `LeaseRepository.SEGMENT`,
+no `.git`), and a `projectId` that is not the lease's own, or a lease with no project (403
+`REPOSITORY_NOT_IN_PROJECT`). That is the only wall: repository code is trusted. `lease.repository`
+(V26) keeps the name; `TargetAllocation.EstateEntry` carries it with the lease's `projectId`, and
+`TargetFrames` sends both as the protocol jar's `LeaseEntry.repository` once the pinned jar spells
+it (the runner releases first). The runner mounts `<projectId>/<name>.git/objects` of the mirror read-only at
+`/qits-node-git/<projectId>/<name>.git/objects` (`QITS_NODE_GIT_OBJECTS`) when the mirror holds it;
+the preparer sees the whole mirror at `/qits-node-git` (`QITS_NODE_GIT_MIRROR`). The release
+checkout writes that path into its own store's `objects/info/alternates`. `ReleaseLeasesTest`
+holds the door.
+
 **What the targets could still grant is the same rule, asked, not a second copy** (qits-2573).
 `GET /system/api/targets/capacity?slotType=<type>` (the read roles of `GET /targets` and `qits:desk`) answers
 `{slotType, held, queued, grantable, targets[{id, name, held, grantable, detail}]}`:

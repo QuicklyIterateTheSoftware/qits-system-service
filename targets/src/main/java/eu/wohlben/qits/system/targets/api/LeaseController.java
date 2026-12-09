@@ -53,6 +53,7 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
     targets = {
       TargetViews.LeaseDto.class,
       LeaseController.CreateLeaseRequest.class,
+      LeaseController.RepositoryRequest.class,
       LeaseController.ReplaceSpecRequest.class,
       LeaseController.ResizeMemoryRequest.class
     })
@@ -112,7 +113,20 @@ public class LeaseController {
                       + " refused on any other type. Its container's memory limit becomes this many"
                       + " MB. 0 is a checkout or dependency step: it takes no release memory and runs"
                       + " under the fixed qits.system.targets.release.checkout-memory limit")
-          Integer releaseMemory) {}
+          Integer releaseMemory,
+      @Schema(
+              description =
+                  "The repository a RELEASE lease is for (qits-3545): {projectId, name}. Refused on"
+                      + " any other type, and unless projectId is the lease's own (403"
+                      + " REPOSITORY_NOT_IN_PROJECT). The runner then mounts that repository's"
+                      + " objects from the node git mirror into the lease, read-only, at"
+                      + " /qits-node-git/<projectId>/<name>.git/objects, when the mirror holds it")
+          RepositoryRequest repository) {}
+
+  @Schema(name = "LeaseRepository")
+  public record RepositoryRequest(
+      @Schema(description = "The lease's own project", required = true) UUID projectId,
+      @Schema(description = "The repository's name in that project", required = true) String name) {}
 
   @Schema(name = "ReplaceLeaseSpecRequest")
   public record ReplaceSpecRequest(@Schema(required = true) JsonNode spec) {}
@@ -135,7 +149,11 @@ public class LeaseController {
       description =
           "A malformed request, IMAGE_NOT_ALLOWED, or NOT_A_RELEASE_WORK_KEY: a RELEASE lease's"
               + " work key does not start with rel-")
-  @APIResponse(responseCode = "403", description = "NOT_A_TENANT, or SLOT_TYPE_NOT_YOURS")
+  @APIResponse(
+      responseCode = "403",
+      description =
+          "NOT_A_TENANT, SLOT_TYPE_NOT_YOURS, or REPOSITORY_NOT_IN_PROJECT: the repository is not"
+              + " of the lease's own project")
   @APIResponse(responseCode = "409", description = "LEASE_EXISTS: a live lease for this ownerRef")
   public Response create(CreateLeaseRequest request) {
     if (request == null) {
@@ -160,7 +178,11 @@ public class LeaseController {
                 request.adopt(),
                 request.avoidTargetId(),
                 Boolean.TRUE.equals(request.builds()),
-                request.releaseMemory()));
+                request.releaseMemory(),
+                request.repository() == null
+                    ? null
+                    : new Leases.Repository(
+                        request.repository().projectId(), request.repository().name())));
     return Response.status(Response.Status.CREATED).entity(TargetViews.view(lease)).build();
   }
 

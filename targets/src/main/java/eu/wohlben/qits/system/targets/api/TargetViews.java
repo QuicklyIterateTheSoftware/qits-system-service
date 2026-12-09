@@ -477,7 +477,12 @@ public class TargetViews {
               description =
                   "PREPARER for a target's standing release preparer (qits-3601); else null",
               enumeration = {"PREPARER"})
-          String role) {}
+          String role,
+      @Schema(
+              description =
+                  "The name of the repository a RELEASE lease is for, in its own project"
+                      + " (qits-3545); else null")
+          String repository) {}
 
   @Schema(name = "LeaseExec")
   public record ExecDto(
@@ -736,7 +741,8 @@ public class TargetViews {
         lease.releaseMemory,
         lease.releaseMemoryRequested,
         lease.memoryLimitBytes,
-        lease.role);
+        lease.role,
+        lease.repository);
   }
 
   public static ExecDto view(eu.wohlben.qits.system.targets.entity.LeaseExec row) {

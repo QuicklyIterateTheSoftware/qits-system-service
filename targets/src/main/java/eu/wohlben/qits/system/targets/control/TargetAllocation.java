@@ -693,7 +693,26 @@ public class TargetAllocation {
       String adopt,
       long generation,
       String memory,
-      String role) {
+      String role,
+      UUID projectId,
+      String repository) {
+
+    /** An entry that names no repository: the shape before qits-3545. */
+    public EstateEntry(
+        UUID leaseId,
+        SlotType slotType,
+        String desired,
+        String spec,
+        String specHash,
+        String workKey,
+        String adopt,
+        long generation,
+        String memory,
+        String role) {
+      this(
+          leaseId, slotType, desired, spec, specHash, workKey, adopt, generation, memory, role, null,
+          null);
+    }
 
     /** An entry with no memory of its own and no role: the shape before qits-3601. */
     public EstateEntry(
@@ -769,7 +788,9 @@ public class TargetAllocation {
                             lease.adopt,
                             lease.generation,
                             memoryOf(lease),
-                            lease.role));
+                            lease.role,
+                            lease.projectId,
+                            lease.repository));
                   }
                   Target target = Target.findById(targetId);
                   List<String> warm =

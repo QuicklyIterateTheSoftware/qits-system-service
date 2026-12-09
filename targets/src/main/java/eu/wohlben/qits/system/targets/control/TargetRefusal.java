@@ -54,6 +54,13 @@ public class TargetRefusal extends SystemException {
    */
   public static final String NOT_A_RELEASE_WORK_KEY = "NOT_A_RELEASE_WORK_KEY";
 
+  /**
+   * A lease that names a repository of another project than its own, or names no project
+   * (qits-3545, 403): a release lease reads only its own project's repositories from the node git
+   * mirror.
+   */
+  public static final String REPOSITORY_NOT_IN_PROJECT = "REPOSITORY_NOT_IN_PROJECT";
+
   /** A step log page asked of a lease that is not RELEASE (qits-3408, 409). */
   public static final String NOT_A_RELEASE_LEASE = "NOT_A_RELEASE_LEASE";
 

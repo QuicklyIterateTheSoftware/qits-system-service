@@ -83,6 +83,13 @@ public class Lease extends PanacheEntityBase implements CausedRow {
   @Column(name = "memory_limit_bytes")
   public Long memoryLimitBytes;
 
+  /**
+   * The name of the repository a RELEASE lease is for, in its own project ({@link #projectId}), or
+   * null (qits-3545). The runner mounts its objects from the node git mirror, read-only.
+   */
+  @Column(name = "repository")
+  public String repository;
+
   /** {@link #PREPARER} for a target's standing release preparer (qits-3601), else null. */
   @Column(name = "role")
   public String role;

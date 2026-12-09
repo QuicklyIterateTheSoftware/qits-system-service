@@ -71,6 +71,12 @@
           "site" : "LeaseController.create(CreateLeaseRequest)"
         },
         {
+          "type" : "eu.wohlben.qits.system.targets.control.Leases$Repository",
+          "kind" : "assembler",
+          "via" : null,
+          "site" : "LeaseController.create(CreateLeaseRequest)"
+        },
+        {
           "type" : "eu.wohlben.qits.system.targets.control.ReleasePreparers$View",
           "kind" : "factory",
           "via" : null,
@@ -612,6 +618,12 @@
         },
         {
           "type" : "eu.wohlben.qits.system.targets.control.Leases$NewLease",
+          "kind" : "via",
+          "via" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
+          "site" : "LeaseController.create(CreateLeaseRequest)"
+        },
+        {
+          "type" : "eu.wohlben.qits.system.targets.control.Leases$Repository",
           "kind" : "via",
           "via" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
           "site" : "LeaseController.create(CreateLeaseRequest)"

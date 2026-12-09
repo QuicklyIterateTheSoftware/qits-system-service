@@ -337,6 +337,104 @@ class ReleaseLeasesTest {
         .statusCode(400);
   }
 
+  // --- the repository a release lease is for (qits-3545) ----------------------------------------
+
+  private static String repository(UUID project, String name) {
+    return ",\"repository\":{\"projectId\":\"" + project + "\",\"name\":\"" + name + "\"}";
+  }
+
+  /**
+   * qits-3545: a RELEASE lease names the repository it is for, and only one of its own project.
+   * The name is kept on the lease, shown in its view and carried in the target's estate with the
+   * lease's project, so the runner can mount that repository's objects from the node git mirror.
+   */
+  @Test
+  void aReleaseLeaseNamesARepositoryOfItsOwnProjectAndTheEstateCarriesIt() throws Exception {
+    UUID target = connectedLab();
+    offer(target, "8000").then().statusCode(200);
+    hold("rel-rr-9").then().statusCode(201);
+    UUID project = UUID.randomUUID();
+    String id =
+        release(
+                "dev-qits-release",
+                "rel-rr-9-checkout",
+                ",\"workKey\":\"rel-rr-9\",\"releaseMemory\":0,\"projectId\":\""
+                    + project
+                    + "\""
+                    + repository(project, "qits-ci-service"))
+            .then()
+            .statusCode(201)
+            .body("repository", equalTo("qits-ci-service"))
+            .body("projectId", equalTo(project.toString()))
+            .extract()
+            .path("id");
+    UUID lease = UUID.fromString(id);
+    assertEquals("qits-ci-service", TargetRows.reload(lease).repository);
+
+    allocation.pass();
+    TargetAllocation.EstateEntry entry =
+        allocation.estateOf(target).leases().stream()
+            .filter(e -> e.leaseId().equals(lease))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(project, entry.projectId());
+    assertEquals("qits-ci-service", entry.repository());
+
+    UUID plain = build("rel-rr-9-build", "rel-rr-9", 0);
+    service("dev-qits-release").get(LEASES + "/" + plain).then().body("repository", nullValue());
+  }
+
+  @Test
+  void aRepositoryOfAnotherProjectOrOfALeaseWithoutOneIsRefused() {
+    UUID project = UUID.randomUUID();
+    String base = ",\"workKey\":\"rel-rr-8\",\"releaseMemory\":0";
+    release(
+            "dev-qits-release",
+            "rel-rr-8-a",
+            base + ",\"projectId\":\"" + project + "\"" + repository(UUID.randomUUID(), "qits"))
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("REPOSITORY_NOT_IN_PROJECT"));
+    release("dev-qits-release", "rel-rr-8-b", base + repository(project, "qits"))
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("REPOSITORY_NOT_IN_PROJECT"));
+    release(
+            "dev-qits-release",
+            "rel-rr-8-c",
+            base + ",\"projectId\":\"" + project + "\",\"repository\":{\"name\":\"qits\"}")
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("REPOSITORY_NOT_IN_PROJECT"));
+    for (String name : List.of("a/b", "qits.git", "..", ".hidden", "", "a b")) {
+      release(
+              "dev-qits-release",
+              "rel-rr-8-d",
+              base + ",\"projectId\":\"" + project + "\"" + repository(project, name))
+          .then()
+          .statusCode(400);
+    }
+    release(
+            "dev-qits-release",
+            "rel-rr-8-e",
+            base + ",\"projectId\":\"" + project + "\",\"repository\":{\"projectId\":\"" + project
+                + "\"}")
+        .then()
+        .statusCode(400);
+    service("dev-qits-ci")
+        .contentType("application/json")
+        .body(
+            "{\"slotType\":\"CI\",\"ownerRef\":\"run-9\",\"projectId\":\""
+                + project
+                + "\""
+                + repository(project, "qits")
+                + ",\"spec\":{\"image\":"
+                + "\"registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1\"}}")
+        .post(LEASES)
+        .then()
+        .statusCode(400);
+  }
+
   // --- the volume of a release request ---------------------------------------------------------
 
   @Test
