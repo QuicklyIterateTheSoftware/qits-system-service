@@ -45,7 +45,11 @@ import org.jboss.logging.Logger;
  * have never dialled back {@code dialback.threshold} times in a row and the newest of those is within
  * {@code dialback.cooloff}. The streak quarantined the target ({@code Leases.end}); this check is
  * what keeps the quarantine sweep from greenlighting it straight away, and the first check after the
- * cool-off passes, greenlights it and so resets the count. And {@code buildkit} counts only when the target has {@code reserved_ci > 0} or runs a CI lease; a
+ * cool-off passes, greenlights it and so resets the count. A fourth, {@code starts} (qits-3565),
+ * <b>gates</b> the same way: it fails while the target's newest unstarted lease — one its runner
+ * did not start within {@code qits.system.leases.granted-deadline} and the grace after the nudge,
+ * settled with the target quarantined ({@code LeaseEndingDeadline}) — was settled within {@code
+ * healthcheck.starts.cooloff}, naming the lease, its grant and the end of the cool-off. And {@code buildkit} counts only when the target has {@code reserved_ci > 0} or runs a CI lease; a
  * failing one on any other target is kept in the report and does not fail it.
  *
  * <p><b>Quarantine.</b> A quarantined target's {@code ack} carries 0 slots and it is granted
@@ -53,6 +57,10 @@ import org.jboss.logging.Logger;
  * creation ({@link Targets#AWAITING_FIRST_HEALTH_CHECK}), when it comes back after the reconnect
  * grace ({@link #RECONNECTED}), and when a check fails or goes unanswered within {@code
  * healthcheck.timeout}. A passing check reinstates it; so does a greenlight.
+ *
+ * <p><b>Every first connection after a drop is sent a check</b> (qits-3565), inside the reconnect
+ * grace ({@link #redialled}, which quarantines nothing) or past it ({@link #cameBack}). A target that
+ * flaps gets at most one at a time: a pending check on an open connection is never sent again.
  *
  * <p><b>The schedule backs off from the quarantine</b>: {@code healthcheck.schedule} is a list of
  * offsets from {@code quarantined_at}, then one more every {@link #AFTER_SCHEDULE}.
@@ -79,6 +87,8 @@ public class TargetHealth {
   static final String BUILDKIT = "buildkit";
 
   static final String DIALBACK = "dialback";
+
+  static final String STARTS = "starts";
 
   @Inject Targets targets;
 
@@ -116,10 +126,23 @@ public class TargetHealth {
     }
   }
 
+  /**
+   * The target's first connection after a drop, inside the reconnect grace (qits-3565): no
+   * comeback and no quarantine, but its greeting is sent a check.
+   */
+  void redialled(UUID targetId) {
+    owedOnGreeting.add(targetId);
+  }
+
+  /**
+   * A connection was greeted: it is sent a check when the target is owed one — its first connection
+   * after a drop, quarantined or not (qits-3565) — or awaits its first.
+   */
   void onGreeted(Target row) {
     boolean owed = owedOnGreeting.remove(row.id);
-    if (!row.quarantined()
-        || !(owed || Targets.AWAITING_FIRST_HEALTH_CHECK.equals(row.quarantineReason))) {
+    if (!owed
+        && !(row.quarantined()
+            && Targets.AWAITING_FIRST_HEALTH_CHECK.equals(row.quarantineReason))) {
       return;
     }
     if (sendUnlessPending(row.id, Instant.now()) == null) {
@@ -145,10 +168,19 @@ public class TargetHealth {
     }
     List<CheckResult> checks = new ArrayList<>(report == null ? List.of() : report.checks());
     checks.removeIf(
-        c -> LOGIN.equals(c.name()) || SLOTS.equals(c.name()) || DIALBACK.equals(c.name()));
+        c ->
+            LOGIN.equals(c.name())
+                || SLOTS.equals(c.name())
+                || DIALBACK.equals(c.name())
+                || STARTS.equals(c.name()));
     boolean runnerNamedNone = checks.isEmpty();
     checks.addAll(
-        serverChecks(row, config.dialback().threshold(), config.dialback().cooloff(), now));
+        serverChecks(
+            row,
+            config.dialback().threshold(),
+            config.dialback().cooloff(),
+            config.healthcheck().starts().cooloff(),
+            now));
     boolean buildkitCounts = row.reservedCi > 0 || targets.runsCi(targetId);
     Verdict verdict = verdict(checks, buildkitCounts, report, runnerNamedNone);
     settle(
@@ -203,10 +235,15 @@ public class TargetHealth {
   }
 
   /**
-   * The checks this service judges, from the row, the dial-back policy and the clock alone. Pure.
+   * The checks this service judges, from the row, the dial-back policy, the {@code starts} cool-off
+   * and the clock alone. Pure.
    */
   static List<CheckResult> serverChecks(
-      Target row, int dialbackThreshold, Duration dialbackCooloff, Instant now) {
+      Target row,
+      int dialbackThreshold,
+      Duration dialbackCooloff,
+      Duration startsCooloff,
+      Instant now) {
     List<CheckResult> checks = new ArrayList<>();
     int agentReservations = row.reservedWorkspace + row.reservedDesk + row.reservedAgent;
     boolean loginOk = agentReservations == 0 || row.signedIn();
@@ -246,7 +283,37 @@ public class TargetHealth {
                     + "'s total; they are ignored",
             data));
     checks.add(dialbackCheck(row, dialbackThreshold, dialbackCooloff, now));
+    checks.add(startsCheck(row, startsCooloff, now));
     return checks;
+  }
+
+  /**
+   * {@code starts}: fails while {@code unstarted_lease_at + cooloff} is still ahead of {@code now}
+   * (qits-3565) — the target's runner did not start a lease it was granted, and was quarantined for
+   * it. Its detail names the lease, when it was granted and when the cool-off ends.
+   */
+  static CheckResult startsCheck(Target row, Duration cooloff, Instant now) {
+    Map<String, Object> data = new LinkedHashMap<>();
+    if (row.unstartedLeaseId != null) {
+      data.put("leaseId", row.unstartedLeaseId.toString());
+      data.put("grantedAt", String.valueOf(row.unstartedLeaseGrantedAt));
+      data.put("settledAt", String.valueOf(row.unstartedLeaseAt));
+    }
+    Instant until = row.unstartedLeaseAt == null ? null : row.unstartedLeaseAt.plus(cooloff);
+    if (row.unstartedLeaseId == null || until == null || !until.isAfter(now)) {
+      return new CheckResult(STARTS, true, null, data);
+    }
+    data.put("until", until.toString());
+    return new CheckResult(
+        STARTS,
+        false,
+        "its runner did not start lease "
+            + row.unstartedLeaseId
+            + " (granted "
+            + row.unstartedLeaseGrantedAt
+            + ") within the granted deadline; cooling off until "
+            + until,
+        data);
   }
 
   /**

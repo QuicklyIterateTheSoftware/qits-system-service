@@ -86,17 +86,19 @@ import org.jboss.logging.Logger;
  * image, the registry mirrors and the node mirror ({@link #nodeMirror}, qits-3003) — {@code slots}
  * 0 while quarantined, followed by {@code
  * quarantined} — then {@code estate}; and {@code healthCheck} when the target awaits its first one
- * or has just come back ({@link TargetHealth}). The estate is sent again on every change ({@link
+ * or is the first connection after a drop, inside the reconnect grace or past it ({@link
+ * TargetHealth}, qits-3565). The estate is sent again on every change ({@link
  * #estateChanged}) and every {@code estate-interval}, always from a successful read: the runner
  * removes whatever is not on it.
  *
  * <p><b>A dropped runner is still present for {@code qits.system.targets.reconnect-grace}</b>
  * ({@link #present}): its leases are left exactly as they are (they run on the node whatever this
- * socket does), and a socket inside the grace is not a comeback. One after it is, and is quarantined
- * until a health check passes. A disconnected target is granted nothing. Once the grace has passed
+ * socket does), and a socket inside the grace is not a comeback: it quarantines nothing, and is only
+ * asked for a health check (qits-3565). One after it is, and is quarantined until a health check
+ * passes. A disconnected target is granted nothing. Once the grace has passed
  * its GRANTED leases without a work key go back to QUEUED ({@code LeaseEndingDeadline}, qits-1829):
- * nothing was started for them, so nothing would ever report them. Its RUNNING CI and its ENDING
- * leases are left as they are for {@code qits.system.leases.absent-deadline}, counted from {@link
+ * nothing was started for them, so nothing would ever report them. Its RUNNING CI and RELEASE, its
+ * GRANTED leases with a work key (qits-3565) and its ENDING leases are left as they are for {@code qits.system.leases.absent-deadline}, counted from {@link
  * #absentSince}, and settled after it (qits-2227); its RUNNING WORKSPACE, DESK and AGENT leases for good. A process that just started has seen no
  * runner yet, and counts each from its own start — the grace and the absent deadline alike.
  *
@@ -308,8 +310,14 @@ public class TargetRegistry implements TargetPresence {
       Instant now = Instant.now();
       connectedSince.put(target.id, now);
       Instant dropped = droppedAt.remove(target.id);
-      if (dropped != null && !dropped.plus(config.reconnectGrace()).isAfter(now)) {
-        health.cameBack(target.id, target.name, Duration.between(dropped, now));
+      if (dropped != null) {
+        if (!dropped.plus(config.reconnectGrace()).isAfter(now)) {
+          health.cameBack(target.id, target.name, Duration.between(dropped, now));
+        } else {
+          // qits-3565: inside the grace it is no comeback and quarantines nothing, but a runner
+          // that dropped is still asked whether it is well.
+          health.redialled(target.id);
+        }
       }
     }
     LOG.infof("Target %s (%s) connected (connection %s)", target.name, target.id, connection.id());
@@ -881,6 +889,13 @@ public class TargetRegistry implements TargetPresence {
       reAck(session);
     }
     allocation.requestPass();
+  }
+
+  @Override
+  public void requestHealthCheck(UUID targetId) {
+    if (targetId != null && health.request(targetId) == null) {
+      LOG.warnf("Target %s was due a health check and it could not be sent", targetId);
+    }
   }
 
   @Override

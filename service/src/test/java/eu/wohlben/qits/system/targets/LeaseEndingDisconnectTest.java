@@ -104,7 +104,10 @@ class LeaseEndingDisconnectTest {
     return runner;
   }
 
-  /** The same runner dialling again inside the reconnect grace: no comeback, no health check. */
+  /**
+   * The same runner dialling again inside the reconnect grace: no comeback and no quarantine, though
+   * it is sent a health check (qits-3565).
+   */
   private FakeTargetRunner redialled() throws InterruptedException {
     FakeTargetRunner runner = FakeTargetRunner.dial(base, BEARER);
     runner.hello(3, "qits-system-runner-dot-claude-lab");
@@ -285,6 +288,33 @@ class LeaseEndingDisconnectTest {
       assertEquals(reason, TargetRows.reloadTarget(target).quarantineReason);
       assertEquals(reason, again.await(Quarantined.class, q -> reason.equals(q.reason())).reason());
       assertEquals(LeaseState.ENDED, TargetRows.reload(ending).state);
+    }
+  }
+
+  /**
+   * A runner that dropped and dialled again inside the reconnect grace is asked for a health check
+   * on its greeting (qits-3565), and quarantines nothing: qits-laptop redialled ten times in ten
+   * minutes on 2026-12-08 and was never checked once.
+   */
+  @Test
+  void aRunnerThatReconnectsInsideTheGraceIsSentAHealthCheckAndNotQuarantined() throws Exception {
+    FakeTargetRunner first = greetedRunner();
+    sleeps(first);
+    assertTrue(presence.present(target, Instant.now()), "inside the reconnect grace");
+
+    try (FakeTargetRunner again = redialled()) {
+      HealthCheck check = again.await(HealthCheck.class);
+      notQuarantined();
+      again.healthChecked(check.requestId(), true);
+      await(
+          () -> {
+            Target row = TargetRows.reloadTarget(target);
+            return row.health != null && row.health.contains(check.requestId());
+          },
+          "the health check never settled");
+      notQuarantined();
+      assertTrue(TargetRows.reloadTarget(target).lastHealthCheckOk);
+      takesWork();
     }
   }
 

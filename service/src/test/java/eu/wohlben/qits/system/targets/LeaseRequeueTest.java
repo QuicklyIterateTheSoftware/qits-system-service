@@ -139,6 +139,15 @@ class LeaseRequeueTest {
             });
   }
 
+  private static void grantedAt(UUID lease, Instant at) {
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Lease row = Lease.findById(lease);
+              row.grantedAt = at;
+            });
+  }
+
   private static void nudgedAt(UUID lease, Instant at) {
     QuarkusTransaction.requiringNew()
         .run(
@@ -236,6 +245,9 @@ class LeaseRequeueTest {
     UUID keyed = UUID.randomUUID();
     TargetRows.lease(keyed, SlotType.WORKSPACE, "qits-workspaces", "17", LeaseState.GRANTED, target);
     workKey(keyed, "ws-17");
+    // Granted inside the GRANTED deadline (qits-3565), which would FAIL it at once on a target no
+    // connection serves: this test is about the requeue alone.
+    grantedAt(keyed, sweptAt.minus(Duration.ofMinutes(5)));
     List<UUID> left =
         List.of(
             TargetRows.lease(

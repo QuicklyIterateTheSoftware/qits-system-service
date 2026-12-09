@@ -115,6 +115,18 @@ public interface TargetsConfig {
     Duration timeout();
 
     String sweepInterval();
+
+    /** The gating {@code starts} check (qits-3565). */
+    Starts starts();
+
+    /**
+     * A target whose runner did not start a lease it was granted ({@code LeaseEndingDeadline},
+     * qits-3565): the {@code starts} health check fails for {@code cooloff} after that lease was
+     * settled.
+     */
+    interface Starts {
+      Duration cooloff();
+    }
   }
 
   /**

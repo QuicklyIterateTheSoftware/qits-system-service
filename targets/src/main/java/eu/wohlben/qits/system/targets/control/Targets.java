@@ -1084,12 +1084,32 @@ public class Targets {
 
   /** Quarantines it, or gives a standing quarantine the newer reason. */
   public Quarantine quarantineFor(UUID id, String reason) {
+    return quarantineFor(id, reason, null);
+  }
+
+  /**
+   * A lease whose runner did not start it (qits-3565): its id, when it was granted, and when it was
+   * settled. The {@code starts} health check reads it off the target's row.
+   */
+  public record Unstarted(UUID leaseId, Instant grantedAt, Instant settledAt) {}
+
+  /**
+   * {@link #quarantineFor(UUID, String)}, recording {@code unstarted} (when not null) on the row in
+   * the same transaction, so the quarantine and the {@code starts} check that keeps it never
+   * disagree (qits-3565).
+   */
+  public Quarantine quarantineFor(UUID id, String reason, Unstarted unstarted) {
     return QuarkusTransaction.requiringNew()
         .call(
             () -> {
               Target target = Target.findById(id);
               if (target == null) {
                 return new Quarantine(null, false, false);
+              }
+              if (unstarted != null) {
+                target.unstartedLeaseId = unstarted.leaseId();
+                target.unstartedLeaseGrantedAt = unstarted.grantedAt();
+                target.unstartedLeaseAt = unstarted.settledAt();
               }
               if (target.quarantined()) {
                 boolean changed = !Objects.equals(target.quarantineReason, reason);

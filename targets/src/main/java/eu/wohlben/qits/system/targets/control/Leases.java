@@ -752,8 +752,12 @@ public class Leases {
 
   // --- the requeue (LeaseEndingDeadline) -------------------------------------------------------
 
-  /** A GRANTED lease as the requeue reads it. */
-  public record Granted(UUID id, UUID targetId, Instant grantedAt) {}
+  /**
+   * A GRANTED lease as the requeue and the GRANTED deadline read it: its work key (null: none) and
+   * type say how it is settled (qits-3565).
+   */
+  public record Granted(
+      UUID id, UUID targetId, Instant grantedAt, String workKey, SlotType slotType) {}
 
   /**
    * Every GRANTED lease without a work key, in id order: the ones a requeue may move. A lease with a
@@ -768,7 +772,29 @@ public class Leases {
                         "state = ?1 and workKey is null and targetId is not null order by id",
                         LeaseState.GRANTED)
                     .stream()
-                    .map(lease -> new Granted(lease.id, lease.targetId, lease.grantedAt))
+                    .map(Leases::granted)
+                    .toList());
+  }
+
+  private static Granted granted(Lease lease) {
+    return new Granted(lease.id, lease.targetId, lease.grantedAt, lease.workKey, lease.slotType);
+  }
+
+  /**
+   * Every GRANTED lease on a target whose runner has said nothing about it since the grant, in id
+   * order: the ones the GRANTED deadline judges (qits-3565). {@code detail} is null at the grant
+   * ({@link TargetAllocation}) and a STARTING report with a detail sets it, so a lease whose runner
+   * says what it is doing ({@code pulling …}) is left out: it is making progress.
+   */
+  public List<Granted> grantedUnreported() {
+    return QuarkusTransaction.requiringNew()
+        .call(
+            () ->
+                Lease.<Lease>find(
+                        "state = ?1 and targetId is not null and detail is null order by id",
+                        LeaseState.GRANTED)
+                    .stream()
+                    .map(Leases::granted)
                     .toList());
   }
 
@@ -781,6 +807,16 @@ public class Leases {
    * asked for. Answers the lease as QUEUED, or null when something else moved it first.
    */
   public Lease requeue(Granted granted, String detail) {
+    return requeue(granted, detail, false);
+  }
+
+  /**
+   * {@link #requeue(Granted, String)}; with {@code unstarted}, the GRANTED deadline's requeue
+   * (qits-3565): only while the lease is still unreported ({@code detail} null), and with {@code
+   * avoid_target_id} set to the target it leaves in the same write, so the pass places it elsewhere
+   * first (qits-2382) — that target's runner did not start it.
+   */
+  public Lease requeue(Granted granted, String detail, boolean unstarted) {
     Lease queued =
         QuarkusTransaction.requiringNew()
             .call(
@@ -789,11 +825,15 @@ public class Leases {
                   if (lease == null
                       || lease.state != LeaseState.GRANTED
                       || lease.workKey != null
+                      || (unstarted && lease.detail != null)
                       || !Objects.equals(lease.targetId, granted.targetId())
                       || !Objects.equals(lease.grantedAt, granted.grantedAt())) {
                     return null;
                   }
                   lease.state = LeaseState.QUEUED;
+                  if (unstarted) {
+                    lease.avoidTargetId = lease.targetId;
+                  }
                   lease.targetId = null;
                   lease.grantedAt = null;
                   lease.detail = detail;
@@ -810,29 +850,70 @@ public class Leases {
     return queued;
   }
 
+  /**
+   * FAILED, with {@code ended_at = now} and {@code detail}, when it is still the GRANTED lease {@code
+   * granted} read — on the same target, granted at the same instant, and still unreported: its
+   * runner did not start it within the GRANTED deadline (qits-3565). A lease with a work key is
+   * never queued again, since its work volume's row would pin it straight back to that target; its
+   * owner sees FAILED and the reason, and treats it as a step that did not finish. Announced like
+   * {@link #abandon}: the target's estate is pushed (FAILED is {@code desired: ENDED}, so a runner
+   * that did begin on it removes what it made) and a pass is asked for, since the slot is free.
+   * Answers the lease as FAILED, or null when something else moved it first.
+   */
+  public Lease failUnstarted(Granted granted, Instant now, String detail) {
+    Lease failed =
+        QuarkusTransaction.requiringNew()
+            .call(
+                () -> {
+                  Lease lease = Lease.findById(granted.id(), LockModeType.PESSIMISTIC_WRITE);
+                  if (lease == null
+                      || lease.state != LeaseState.GRANTED
+                      || lease.detail != null
+                      || !Objects.equals(lease.targetId, granted.targetId())
+                      || !Objects.equals(lease.grantedAt, granted.grantedAt())) {
+                    return null;
+                  }
+                  lease.state = LeaseState.FAILED;
+                  lease.endedAt = now;
+                  lease.detail = detail;
+                  return lease;
+                });
+    if (failed != null) {
+      LOG.warnf(
+          "Lease %s (%s %s of %s) is FAILED: %s",
+          failed.id, failed.slotType, failed.ownerRef, failed.ownerApp, detail);
+      events.leaseChanged(failed);
+      allocation.estateChanged(failed.targetId);
+      allocation.requestPass();
+    }
+    return failed;
+  }
+
   // --- the absent target (LeaseEndingDeadline, qits-2227) ---------------------------------------
 
   /** A lease on a target as the absent pass reads it. */
   public record OnTarget(UUID id, UUID targetId, LeaseState state) {}
 
   /**
-   * The leases {@link #abandon} may settle, in id order: every RUNNING CI or RELEASE lease (qits-3371)
-   * and every ENDING one,
-   * whatever its type. A RUNNING WORKSPACE, DESK or AGENT lease is left out: its container holds an
-   * agent session that outlives an edge outage, and settling it would have the returning runner remove it.
-   * A GRANTED lease is left out too: a CI one has no work key, so {@link #requeue} has it back in the
-   * queue after the reconnect grace, long before the absent deadline.
+   * The leases {@link #abandon} may settle, in id order: every RUNNING CI or RELEASE lease (qits-3371),
+   * every GRANTED lease with a work key (qits-3565), and every ENDING one, whatever its type. A
+   * RUNNING WORKSPACE, DESK or AGENT lease is left out: its container holds an agent session that
+   * outlives an edge outage, and settling it would have the returning runner remove it. A GRANTED
+   * lease without a work key is left out too: {@link #requeue} has it back in the queue after the
+   * reconnect grace, long before the absent deadline. One with a work key never goes back to the
+   * queue (its work volume's row pins it to its target), so nothing else would ever settle it.
    */
   public List<OnTarget> onTargets() {
     return QuarkusTransaction.requiringNew()
         .call(
             () ->
                 Lease.<Lease>find(
-                        "targetId is not null and (state = ?1 or (state = ?2 and slotType in ?3))"
-                            + " order by id",
+                        "targetId is not null and (state = ?1 or (state = ?2 and slotType in ?3)"
+                            + " or (state = ?4 and workKey is not null)) order by id",
                         LeaseState.ENDING,
                         LeaseState.RUNNING,
-                        List.of(SlotType.CI, SlotType.RELEASE))
+                        List.of(SlotType.CI, SlotType.RELEASE),
+                        LeaseState.GRANTED)
                     .stream()
                     .map(lease -> new OnTarget(lease.id, lease.targetId, lease.state))
                     .toList());
@@ -843,12 +924,12 @@ public class Leases {
 
   /**
    * Settled without the runner's word, because its target has been gone past {@code
-   * qits.system.leases.absent-deadline} (qits-2227): a RUNNING CI lease is FAILED — its owner learns
-   * its step did not finish, and ends it as it ends any FAILED one — and an ENDING one of any type
-   * is ENDED; both with {@code ended_at = now} and {@code detail}. Only while it is still on {@code
-   * onTarget}'s target in one of those states, re-read under the row lock: a WORKSPACE, DESK or
-   * AGENT lease is never FAILED here. Announced; the target's
-   * estate is pushed (FAILED and ENDED are both {@code desired: ENDED}, so a runner that comes back
+   * qits.system.leases.absent-deadline} (qits-2227): a RUNNING CI or RELEASE lease is FAILED — its
+   * owner learns its step did not finish, and ends it as it ends any FAILED one — and so is a GRANTED
+   * lease with a work key, which was never started and can go nowhere else (qits-3565); an ENDING
+   * one of any type is ENDED; each with {@code ended_at = now} and {@code detail}. Only while it is
+   * still on {@code onTarget}'s target in one of those states, re-read under the row lock: a RUNNING
+   * WORKSPACE, DESK or AGENT lease is never FAILED here. Announced; the target's estate is pushed (FAILED and ENDED are both {@code desired: ENDED}, so a runner that comes back
    * removes the container) and a pass is asked for, since the slot is free. Answers the lease and
    * what it was, or null when something else moved it first.
    */
@@ -867,6 +948,13 @@ public class Leases {
                     case RUNNING -> {
                       // qits-3371: a release step is a run like a CI step; its volume stays.
                       if (lease.slotType != SlotType.CI && lease.slotType != SlotType.RELEASE) {
+                        return null;
+                      }
+                      lease.state = LeaseState.FAILED;
+                    }
+                    case GRANTED -> {
+                      // qits-3565: never started, and its work volume pins it here.
+                      if (lease.workKey == null) {
                         return null;
                       }
                       lease.state = LeaseState.FAILED;

@@ -8,8 +8,8 @@ import java.util.UUID;
 /**
  * What the allocator needs from the runner sockets, and nothing more: whether a target is
  * connected (a greeted connection at the pin), whether it is still present and since when it has
- * been without a connection, a way to have its estate pushed, and a way to tell its runner it is
- * quarantined, that its slots total moved or that its node mirror option did. {@code runner/TargetRegistry} is the one
+ * been without a connection, a way to have its estate pushed or a health check asked for, and a way
+ * to tell its runner it is quarantined, that its slots total moved or that its node mirror option did. {@code runner/TargetRegistry} is the one
  * implementation; keeping it an interface keeps the control layer free of socket types.
  */
 public interface TargetPresence {
@@ -44,6 +44,13 @@ public interface TargetPresence {
 
   /** The target's leases or purges changed: push its estate, off the caller's thread. */
   void estateChanged(UUID targetId);
+
+  /**
+   * Asks the target's serving connection for a health check now (qits-3565), unless one is already
+   * pending; nothing when no connection serves it. The check's verdict gates the target like any
+   * other.
+   */
+  void requestHealthCheck(UUID targetId);
 
   /**
    * The target was just quarantined (or its quarantine's reason renewed): its serving connection

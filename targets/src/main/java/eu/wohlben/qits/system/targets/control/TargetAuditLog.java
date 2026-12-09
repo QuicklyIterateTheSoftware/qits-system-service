@@ -38,8 +38,14 @@ public class TargetAuditLog {
   public static final String LEASE_REQUEUED = "LEASE_REQUEUED";
 
   /**
-   * A RUNNING CI lease FAILED, or an ENDING lease ENDED, because its target was gone past the absent
-   * deadline (qits-2227).
+   * A GRANTED lease with a work key FAILED because its runner did not start it within the GRANTED
+   * deadline and the grace after the nudge (qits-3565); {@code args {from: GRANTED, to: FAILED}}.
+   */
+  public static final String LEASE_GRANTED_DEADLINE = "LEASE_GRANTED_DEADLINE";
+
+  /**
+   * A RUNNING CI or RELEASE lease, or a GRANTED lease with a work key (qits-3565), FAILED, or an
+   * ENDING lease ENDED, because its target was gone past the absent deadline (qits-2227).
    */
   public static final String LEASE_ABANDONED = "LEASE_ABANDONED";
 

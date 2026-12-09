@@ -478,19 +478,35 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
 - **A GRANTED lease on a target that is gone goes back to QUEUED** (qits-1829, same sweep): no open
   connection for `qits.system.targets.reconnect-grace` (counted from this process's start for a
   target it has not seen) and no work key — a work volume pins its lease to its target, so that one
-  is left GRANTED. `target_id` and `granted_at` are cleared, `detail = "target <name> went away
+  is left to the absent deadline below. `target_id` and `granted_at` are cleared, `detail = "target <name> went away
   before it started the lease (granted <grantedAt>); queued again"`, announced, and audited as
   `LEASE_REQUEUED` by `qits-system`. RUNNING, EXITED, FAILED and ENDING leases are left alone.
 - **A target gone past `qits.system.leases.absent-deadline` (PT30M) has its leases settled**
   (qits-2227, same sweep): no open connection for that long — counted from its last connection's
   close, or from this process's start for a target it has not seen since — and every RUNNING CI or
-  RELEASE (qits-3371) lease on it is FAILED and every ENDING lease of any type ENDED, `ended_at` the sweep's
+  RELEASE (qits-3371) lease and every GRANTED lease with a work key (qits-3565) on it is FAILED and
+  every ENDING lease of any type ENDED, `ended_at` the sweep's
   instant, `detail = "target <name> offline since <instant>"`, announced, and audited as
   `LEASE_ABANDONED` by `qits-system`. The deadline is long because the runner's socket crosses the
   edge, which an outage can cut while the node runs on (2026-11-12: 85 minutes). RUNNING WORKSPACE,
   DESK and AGENT leases are left alone: their agent sessions survive an outage of any length today, and a
-  FAILED lease's container is removed by the runner that comes back. A GRANTED CI lease never gets
-  this far — it has no work key, so the requeue above takes it after the reconnect grace.
+  FAILED lease's container is removed by the runner that comes back. A GRANTED lease without a work
+  key never gets this far — the requeue above takes it after the reconnect grace.
+- **A GRANTED lease its runner does not start has a deadline too** (qits-3565, same sweep), on a
+  connected target as well: one whose runner has sent no STARTING detail since the grant, past
+  `granted_at + qits.system.leases.granted-deadline` (PT30M; healthy RELEASE starts were seen silent
+  for 20 minutes), has its target's estate sent once more and a health check asked for. Still
+  GRANTED and silent `granted-grace` (PT5M) after that nudge — or at the deadline, when no connection
+  serves the target — it is settled: without a work key QUEUED again with `avoid_target_id` set to
+  that target (`detail = "target <name> did not start the lease (granted <grantedAt>); queued
+  again"`, `LEASE_REQUEUED`), with one FAILED (`detail = "target <name> did not start the lease
+  within <granted-deadline> (granted <grantedAt>)"`, `LEASE_GRANTED_DEADLINE`), since its work volume
+  would pin it straight back. When the nudge went to the connection still serving, the runner
+  ignored it: the target is quarantined first (`its runner did not start lease <id> within
+  <granted-deadline> of its grant`) and the lease recorded on its row (`unstartedLease` in the
+  target view), where the gating `starts` health check holds the quarantine for
+  `qits.system.targets.healthcheck.starts.cooloff` (PT30M). A target that redialled since the nudge
+  is nudged again instead. A lease that reports STARTING with a detail (`pulling …`) is left alone.
 - **An ENDED lease is collected after `qits.system.leases.ended-retention` (PT24H)** (qits-3035,
   `control/LeaseRetention`, every `gc-interval`, PT1H): every owner's ENDED leases that ended
   (else were asked for) before then are deleted, `gc-batch` (1000) per transaction. The newest
@@ -643,7 +659,9 @@ cool-off; a GRANTED CI lease its runner reports FAILED, one it could not start a
 same streak, qits-525, so a target that cannot start CI leases is quarantined with a `start:` reason
 instead of being granted run after run to fail),
 `idp.{url,client-id,client-secret}`, `docker.timeout=PT30S`, `docker.exec-grace=PT10S`. Beside them, `qits.system.leases.ending-deadline=PT10M`, `absent-deadline=PT30M`,
-`ending-grace=PT2M` and `ending-check-interval=60s` (the ENDING deadline).
+`ending-grace=PT2M` and `ending-check-interval=60s` (the ENDING deadline), `granted-deadline=PT30M`
+and `granted-grace=PT5M` (the GRANTED deadline, qits-3565), and
+`qits.system.targets.healthcheck.starts.cooloff=PT30M` (the gating `starts` check).
 
 ## Direct ingress (qits-3260)
 

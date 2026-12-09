@@ -1064,6 +1064,13 @@ components:
           description: "The release memory the target offers to RELEASE leases, in\
             \ MB (qits-3371); null when it offers none. Set by PATCH releaseMemory"
           type: object
+        unstartedLease:
+          $ref: "#/components/schemas/TargetUnstartedLease"
+          description: The newest lease the target's runner did not start within the
+            granted deadline and was quarantined for (qits-3565); the gating starts
+            health check fails until its cool-off has passed. Null when there was
+            none
+          type: object
     TargetAuditRow:
       type: object
       properties:
@@ -1359,6 +1366,18 @@ components:
           - SETTING
           - MEMORY
           - REPORTED
+    TargetUnstartedLease:
+      type: object
+      properties:
+        leaseId:
+          $ref: "#/components/schemas/UUID"
+        grantedAt:
+          $ref: "#/components/schemas/Instant"
+        settledAt:
+          $ref: "#/components/schemas/Instant"
+          description: When it was settled; the starts check's cool-off counts from
+            it
+          type: string
     TaskSummary:
       type: object
       properties:
@@ -3644,4 +3663,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1208.203205
+  version: 2026.1209.64951

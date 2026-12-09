@@ -181,6 +181,11 @@ record SuiteTargetsConfig(String idpUrl, String clientId, String secret) impleme
       public String sweepInterval() {
         return "1m";
       }
+
+      @Override
+      public Starts starts() {
+        return () -> Duration.ofMinutes(30);
+      }
     };
   }
 
