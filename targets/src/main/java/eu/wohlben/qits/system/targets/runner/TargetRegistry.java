@@ -1025,11 +1025,13 @@ public class TargetRegistry implements TargetPresence {
   }
 
   /**
-   * The largest text message a runner takes: Vert.x's default for its WebSocket client, which
-   * qits-runner-javalib keeps. The runner drops a larger message without a word and keeps the
-   * connection (qits-3371): its leases are then never started, and nothing says why.
+   * The largest text message a runner takes: 16 MiB, qits-runner-toolkit's {@code
+   * ControlSocket.MAX_MESSAGE_BYTES} since qits-3371 (Vert.x's default of 256 KiB before it). A
+   * runner on that toolkit closes and re-dials on a larger message; one on an older toolkit drops it
+   * without a word and keeps the connection. Either way its leases are not started, so a larger
+   * estate is still warned of. Follow the toolkit when it moves (qits-3566).
    */
-  static final int RUNNER_MESSAGE_LIMIT = 262_144;
+  static final int RUNNER_MESSAGE_LIMIT = 16 * 1024 * 1024;
 
   /** Whether {@code text} is larger than a runner takes, counted in UTF-8 bytes as on the wire. */
   static boolean tooLarge(String text) {

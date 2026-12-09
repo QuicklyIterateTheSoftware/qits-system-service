@@ -185,6 +185,27 @@ class TargetDockerDoorsTest {
     assertTrue(row.args.contains("\"tail\"") && row.args.contains("10m"), row.args);
   }
 
+  /**
+   * A runner caps a docker answer's output at 1 MiB (its {@code DockerOperations.OUTPUT_CAP}), four
+   * times Vert.x's default message limit: such an answer was dropped and its socket closed under it
+   * (qits-3566). The fake splits it into frames as the runner's Vert.x client does.
+   */
+  @Test
+  void aLogOfAMebibyteArrivesWholeOnTheSameConnection() throws Exception {
+    String output = "0123456789abcdef\n".repeat(64 * 1024);
+    try (FakeTargetRunner runner = greetedRunner()) {
+      CompletableFuture<Response> call =
+          async(() -> operator().get(api + "/containers/" + LEASE_CONTAINER + "/logs?tail=50000"));
+      Docker request = runner.await(Docker.class, d -> d.op() == DockerOp.LOGS);
+      runner.sendInFrames(
+          new DockerResult(request.requestId(), DockerStatus.OK, output, false, null, null));
+      Response answered = call.join();
+      answered.then().statusCode(200);
+      assertEquals(output, answered.asString());
+      assertEquals(-1, runner.closeCodeSoFar(), "the connection was kept");
+    }
+  }
+
   @Test
   void anExecSendsItsArgvAndAnswersItsExitAndBothStreams() throws Exception {
     try (FakeTargetRunner runner = greetedRunner()) {
