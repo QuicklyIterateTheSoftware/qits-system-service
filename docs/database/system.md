@@ -32,6 +32,7 @@ erDiagram
     int release_memory
     int release_memory_requested
     instant release_memory_requested_at
+    string repository
     instant requested_at "not null"
     jsonb resolvers "not null"
     boolean resolvers_stale "not null"
