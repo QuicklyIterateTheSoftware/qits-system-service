@@ -153,6 +153,22 @@ public class Target extends PanacheEntityBase implements CausedRow {
   public Instant dialbackFailedAt;
 
   /**
+   * The newest lease its runner did not start within {@code qits.system.leases.granted-deadline}
+   * and the grace after the nudge, settled with the target quarantined (qits-3565); null when none
+   * was. The {@code starts} check names it.
+   */
+  @Column(name = "unstarted_lease_id")
+  public UUID unstartedLeaseId;
+
+  /** When that lease was granted. */
+  @Column(name = "unstarted_lease_granted_at")
+  public Instant unstartedLeaseGrantedAt;
+
+  /** When that lease was settled; the {@code starts} check's cool-off counts from it. */
+  @Column(name = "unstarted_lease_at")
+  public Instant unstartedLeaseAt;
+
+  /**
    * The node's OOM kills as its runner last reported them (qits-1818): its cgroup tree's root
    * {@code memory.events} {@code oom_kill}; null on a bare host, whose root has none.
    */

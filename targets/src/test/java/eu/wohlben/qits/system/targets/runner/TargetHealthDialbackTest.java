@@ -36,7 +36,7 @@ class TargetHealthDialbackTest {
   }
 
   private static CheckResult dialback(Target row, Instant now) {
-    return TargetHealth.serverChecks(row, THRESHOLD, COOLOFF, now).stream()
+    return TargetHealth.serverChecks(row, THRESHOLD, COOLOFF, COOLOFF, now).stream()
         .filter(c -> TargetHealth.DIALBACK.equals(c.name()))
         .findFirst()
         .orElseThrow();
@@ -84,7 +84,7 @@ class TargetHealthDialbackTest {
   }
 
   private static CheckResult login(Target row) {
-    return TargetHealth.serverChecks(row, THRESHOLD, COOLOFF, FAILED_AT).stream()
+    return TargetHealth.serverChecks(row, THRESHOLD, COOLOFF, COOLOFF, FAILED_AT).stream()
         .filter(c -> TargetHealth.LOGIN.equals(c.name()))
         .findFirst()
         .orElseThrow();
@@ -94,7 +94,8 @@ class TargetHealthDialbackTest {
   void itGatesUnlikeLoginAndSlots() {
     List<CheckResult> checks = new ArrayList<>();
     checks.add(new CheckResult("docker", true, null, null));
-    checks.addAll(TargetHealth.serverChecks(row(4, FAILED_AT), THRESHOLD, COOLOFF, FAILED_AT));
+    checks.addAll(
+        TargetHealth.serverChecks(row(4, FAILED_AT), THRESHOLD, COOLOFF, COOLOFF, FAILED_AT));
     TargetHealth.Verdict verdict = TargetHealth.verdict(checks, true, null, false);
     assertFalse(verdict.ok());
     assertFalse(verdict.admitted(), "dialback is not REPORT_ONLY");
@@ -103,7 +104,8 @@ class TargetHealthDialbackTest {
     List<CheckResult> after = new ArrayList<>();
     after.add(new CheckResult("docker", true, null, null));
     after.addAll(
-        TargetHealth.serverChecks(row(4, FAILED_AT), THRESHOLD, COOLOFF, FAILED_AT.plus(COOLOFF)));
+        TargetHealth.serverChecks(
+            row(4, FAILED_AT), THRESHOLD, COOLOFF, COOLOFF, FAILED_AT.plus(COOLOFF)));
     assertTrue(TargetHealth.verdict(after, true, null, false).admitted());
   }
 }

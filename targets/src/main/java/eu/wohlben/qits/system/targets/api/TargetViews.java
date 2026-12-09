@@ -253,7 +253,32 @@ public class TargetViews {
               description =
                   "The release memory the target offers to RELEASE leases, in MB (qits-3371); null"
                       + " when it offers none. Set by PATCH releaseMemory")
-          ReleaseMemory releaseMemory) {}
+          ReleaseMemory releaseMemory,
+      @Schema(
+              description =
+                  "The newest lease the target's runner did not start within the granted deadline"
+                      + " and was quarantined for (qits-3565); the gating starts health check fails"
+                      + " until its cool-off has passed. Null when there was none")
+          UnstartedLease unstartedLease) {}
+
+  /**
+   * The newest lease a target's runner did not start (qits-3565): which, when it was granted, and
+   * when it was settled — the {@code starts} health check's cool-off counts from that.
+   */
+  @Schema(name = "TargetUnstartedLease")
+  public record UnstartedLease(
+      UUID leaseId,
+      Instant grantedAt,
+      @Schema(description = "When it was settled; the starts check's cool-off counts from it")
+          Instant settledAt) {
+
+    static UnstartedLease of(Target target) {
+      return target.unstartedLeaseId == null
+          ? null
+          : new UnstartedLease(
+              target.unstartedLeaseId, target.unstartedLeaseGrantedAt, target.unstartedLeaseAt);
+    }
+  }
 
   /**
    * A target's release memory (qits-3371): what it offers and what its RELEASE leases take, in MB.
@@ -592,7 +617,8 @@ public class TargetViews {
         mirrorResets(target),
         ReleaseMemory.of(
             target.maxReleaseMemory,
-            target.maxReleaseMemory == null ? 0 : allocation.releaseUsed(target.id)));
+            target.maxReleaseMemory == null ? 0 : allocation.releaseUsed(target.id)),
+        UnstartedLease.of(target));
   }
 
   /**

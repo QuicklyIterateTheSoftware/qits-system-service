@@ -199,6 +199,36 @@ public final class FakeTargetRunner implements AutoCloseable {
     send(new DockerResult(request.requestId(), status, body, false, null, null));
   }
 
+  /**
+   * Sends {@code message} in frames of at most 64 KiB, the way the runner's Vert.x client splits a
+   * large message (qits-3566); {@link #send} puts it in one frame, which the host refuses past its
+   * frame size.
+   */
+  public void sendInFrames(RunnerMessage message) {
+    try {
+      sendTextInFrames(JSON.writeValueAsString(CODEC.encode(message)));
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** Raw text in frames of at most 64 KiB, as {@link #sendInFrames}; a write cut short is fine. */
+  public void sendTextInFrames(String text) {
+    int frame = 32 * 1024;
+    try {
+      for (int from = 0; from < text.length(); from += frame) {
+        int to = Math.min(text.length(), from + frame);
+        socket
+            .sendText(text.substring(from, to), to == text.length())
+            .get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+      }
+    } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException cutShort) {
+      // The host closed the socket under the message, or stopped reading it.
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
   public void send(RunnerMessage message) {
     try {
       socket.sendText(JSON.writeValueAsString(CODEC.encode(message)), true).join();
@@ -290,6 +320,11 @@ public final class FakeTargetRunner implements AutoCloseable {
     if (!closed.await(TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
       throw new AssertionError("the server never closed the socket");
     }
+    return closeCode.get();
+  }
+
+  /** The close status the server sent so far, or -1 while the socket is open. */
+  public int closeCodeSoFar() {
     return closeCode.get();
   }
 

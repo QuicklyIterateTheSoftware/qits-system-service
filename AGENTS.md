@@ -205,8 +205,19 @@ the slot back) — only when the nudge went to the connection still serving (qit
 `TargetPresence.servingConnection`): a target that redialled since is nudged again instead, and the same sweep queues again every GRANTED lease without a work key whose target
 is not `TargetPresence.present` (qits-1829). Its third pass settles the leases of a target without a
 connection for `qits.system.leases.absent-deadline` (PT30M, from `TargetPresence.absentSince`, which
-counts from the process's start for a target not seen since): a RUNNING CI lease is FAILED and an
-ENDING lease of any type ENDED, each a `LEASE_ABANDONED` audit row (qits-2227). RUNNING WORKSPACE,
+counts from the process's start for a target not seen since): a RUNNING CI or RELEASE lease and a
+GRANTED lease with a work key (qits-3565: its work volume pins it there, so it is never queued
+again) are FAILED and an ENDING lease of any type ENDED, each a `LEASE_ABANDONED` audit row
+(qits-2227). Its fourth pass is the GRANTED deadline (qits-3565), for a connected target too: a
+GRANTED lease with no STARTING detail (`Leases.grantedUnreported`) past `granted-deadline` (PT30M;
+healthy RELEASE starts were seen silent for 20 minutes) is nudged — its estate again and
+`TargetPresence.requestHealthCheck`, the connection remembered in memory — and still silent
+`granted-grace` (PT5M) later it is settled (at once without a serving connection): a target that
+redialled since is nudged again; one whose runner ignored the nudge on the connection still serving
+is quarantined first (`ignoredItsGrant`, the lease recorded on its row as `unstarted_lease_*`, which
+the gating `starts` health check holds for `healthcheck.starts.cooloff`); then the lease is QUEUED
+with `avoid_target_id` set (no work key, `LEASE_REQUEUED`) or FAILED (`Leases.failUnstarted`,
+`LEASE_GRANTED_DEADLINE`). RUNNING WORKSPACE,
 DESK and AGENT leases are left alone however long the target is away: their containers hold agent sessions
 that outlive an edge outage, and FAILED would have the returning runner remove them. An end of a GRANTED or
 RUNNING lease whose target holds no connection is ENDED at once, never ENDING: no runner is there to

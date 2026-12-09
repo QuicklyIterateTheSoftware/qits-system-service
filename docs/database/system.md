@@ -113,6 +113,9 @@ erDiagram
     int slots_total "not null"
     long swap_free_bytes
     long swap_total_bytes
+    instant unstarted_lease_at
+    instant unstarted_lease_granted_at
+    uuid unstarted_lease_id
   }
   %% target_audit: eu.wohlben.qits.system.targets.entity.TargetAudit (targets)
   target_audit {

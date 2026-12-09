@@ -573,6 +573,12 @@
           "site" : "TargetController.registration(Target, String, Integer)"
         },
         {
+          "type" : "eu.wohlben.qits.system.targets.api.TargetViews$UnstartedLease",
+          "kind" : "factory",
+          "via" : null,
+          "site" : "UnstartedLease.of(Target)"
+        },
+        {
           "type" : "eu.wohlben.qits.system.targets.control.Leases$NewLease",
           "kind" : "via",
           "via" : "eu.wohlben.qits.system.targets.api.TargetViews$LeaseDto",
