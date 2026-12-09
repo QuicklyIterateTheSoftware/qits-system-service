@@ -104,9 +104,21 @@ class EstateFrameTest {
     }
 
     assertFalse(TargetRegistry.tooLarge(frames().encodeEstate(view(leases))));
-    assertTrue(
+    assertFalse(
         TargetRegistry.tooLarge(frames().encodeEstate(view(allRunning))),
-        "thirteen specs of this size are more than a runner takes");
+        "thirteen specs of this size were more than the old 256 KiB, and a runner takes them now"
+            + " (qits-3566)");
+  }
+
+  @Test
+  void anEstateOverTheRunnersLimitIsStillTooLarge() throws Exception {
+    int perEntry = spec().length();
+    List<TargetAllocation.EstateEntry> running = new ArrayList<>();
+    for (int i = 0; i <= TargetRegistry.RUNNER_MESSAGE_LIMIT / perEntry; i++) {
+      running.add(entry("RUNNING"));
+    }
+
+    assertTrue(TargetRegistry.tooLarge(frames().encodeEstate(view(running))));
   }
 
   @Test

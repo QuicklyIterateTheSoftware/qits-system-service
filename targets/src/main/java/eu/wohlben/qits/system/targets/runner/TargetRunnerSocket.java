@@ -16,6 +16,7 @@ import eu.wohlben.qits.systemrunner.protocol.SystemRunnerProtocol;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.quarkus.websockets.next.CloseReason;
 import io.quarkus.websockets.next.OnClose;
+import io.quarkus.websockets.next.OnError;
 import io.quarkus.websockets.next.OnOpen;
 import io.quarkus.websockets.next.OnTextMessage;
 import io.quarkus.websockets.next.UserData;
@@ -25,6 +26,7 @@ import io.smallrye.common.annotation.RunOnVirtualThread;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import java.util.Optional;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
@@ -59,6 +61,12 @@ public class TargetRunnerSocket {
 
   public static final String CAPABILITY_MISMATCH = "CAPABILITY_MISMATCH";
 
+  /** RFC 6455: the message was too big to process. */
+  static final int CLOSE_TOO_BIG = 1009;
+
+  /** RFC 6455: an error stopped the endpoint from handling the message. */
+  static final int CLOSE_UNEXPECTED = 1011;
+
   private static final UserData.TypedKey<TargetRegistry.Session> SESSION =
       new UserData.TypedKey<>("systemTargetSession");
 
@@ -69,6 +77,10 @@ public class TargetRunnerSocket {
   @Inject Targets targets;
 
   @Inject SecurityIdentity identity;
+
+  /** The largest message this endpoint takes; unset is Vert.x's default, 256 KiB (qits-3566). */
+  @ConfigProperty(name = "quarkus.websockets-next.server.max-message-size")
+  Optional<Integer> maxMessageSize;
 
   @OnOpen
   @RunOnVirtualThread
@@ -129,6 +141,37 @@ public class TargetRunnerSocket {
     TargetRegistry.Session session = connection.userData().get(SESSION);
     if (session != null) {
       registry.onClose(session);
+    }
+  }
+
+  /**
+   * A receive error on a runner's connection (qits-3566): most often a message over {@code
+   * quarkus.websockets-next.server.max-message-size}, which Vert.x has already dropped. Logged at
+   * WARN, never only at DEBUG, and the connection is closed with 1009 or 1011, never a policy close:
+   * the runner reconnects as after any other lost connection, and nothing it sent afterwards is
+   * lost on a connection that only looks healthy.
+   */
+  @OnError
+  public void onError(Throwable failure, WebSocketConnection connection) {
+    TargetRegistry.Session session = connection.userData().get(SESSION);
+    String error = String.valueOf(failure.getMessage());
+    boolean tooBig = error.contains("max message size");
+    LOG.warnf(
+        "The socket of target %s failed (%s: %s; the message limit is %s bytes); closing it, the"
+            + " runner reconnects",
+        session == null ? "(not yet admitted)" : session.targetName(),
+        failure.getClass().getSimpleName(),
+        error,
+        maxMessageSize.map(String::valueOf).orElse("262144"));
+    if (connection.isOpen()) {
+      connection
+          .close(
+              new CloseReason(
+                  tooBig ? CLOSE_TOO_BIG : CLOSE_UNEXPECTED, tooBig ? "message too big" : "error"))
+          .subscribe()
+          .with(
+              done -> {},
+              t -> LOG.debugf("Closing a failed target socket did not complete: %s", t.getMessage()));
     }
   }
 
