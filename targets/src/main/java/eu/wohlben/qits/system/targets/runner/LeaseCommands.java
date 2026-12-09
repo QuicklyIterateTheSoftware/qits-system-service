@@ -73,6 +73,9 @@ public class LeaseCommands {
   /** How long a start the runner never confirmed stays RUNNING before it is FAILED. */
   static final Duration UNCONFIRMED = Duration.ofMinutes(2);
 
+  /** A caller's key for a start: a short token, unique in its lease. */
+  static final Pattern START_KEY = Pattern.compile("[A-Za-z0-9._-]{1,128}");
+
   /** An environment key a shell can export. */
   static final Pattern ENV_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
 
@@ -92,23 +95,43 @@ public class LeaseCommands {
   /**
    * What a start asks: {@code argv} or {@code script} (one of them), the environment of this command
    * alone, where it runs (null: {@code /workspace}, a preparer's {@code /work/<work key>} or {@code
-   * /tmp}), and in a preparer the request it works for.
+   * /tmp}), in a preparer the request it works for, and the caller's {@code key} for it (null:
+   * none), which makes a repeated start find the command the first one started.
    */
   public record Start(
-      List<String> argv, String script, Map<String, String> env, String workdir, String workKey) {}
+      List<String> argv,
+      String script,
+      Map<String, String> env,
+      String workdir,
+      String workKey,
+      String key) {
+
+    /** A start without a key. */
+    public Start(
+        List<String> argv, String script, Map<String, String> env, String workdir, String workKey) {
+      this(argv, script, env, workdir, workKey, null);
+    }
+  }
+
+  /** A start's command, and whether a start with its key had made it already. */
+  public record Started(LeaseExec exec, boolean existing) {}
 
   /** One page of a command's log, and the cursor after it. */
   public record Page(String text, long cursor, boolean more) {}
 
   /**
-   * Starts a command in {@code leaseId}, owned by {@code ownerApp}.
+   * Starts a command in {@code leaseId}, owned by {@code ownerApp}. With a {@code key} that a
+   * command of the lease holds already, it starts nothing and answers that command, whatever its
+   * state, the command it asks being ignored. Only a command that never reached its runner (FAILED
+   * with no start time) gives its key up to the new start.
    *
    * @throws TargetRefusal 400 for a malformed start; 403 NOT_YOUR_LEASE; 404;
    *     409 NOT_A_RELEASE_LEASE, LEASE_NOT_RUNNING, EXEC_LIMIT, EXEC_BUSY, EXEC_REFUSED or
    *     TARGET_UNAVAILABLE; 502 DOCKER_FAILED; 504 DOCKER_TIMEOUT (the command may run: read it)
    */
-  public LeaseExec start(UUID leaseId, String ownerApp, Start start) {
+  public Started start(UUID leaseId, String ownerApp, Start start) {
     Lease lease = owned(leaseId, ownerApp);
+    String key = keyOf(start.key());
     List<String> argv = argvOf(start);
     Map<String, String> env = envOf(start.env());
     if (start.workdir() != null && !start.workdir().startsWith("/")) {
@@ -116,10 +139,23 @@ public class LeaseCommands {
     }
     String workKey = workKeyOf(lease, start.workKey());
     boolean secretEnv = env.keySet().stream().anyMatch(SecretKeys::isSecret);
-    LeaseExec row =
+    Started started =
         QuarkusTransaction.requiringNew()
             .call(
                 () -> {
+                  if (key != null) {
+                    Lease.findById(leaseId, LockModeType.PESSIMISTIC_WRITE);
+                    LeaseExec earlier =
+                        LeaseExec.<LeaseExec>find("leaseId = ?1 and startKey = ?2", leaseId, key)
+                            .firstResult();
+                    if (earlier != null) {
+                      if (!LeaseExec.FAILED.equals(earlier.state) || earlier.startedAt != null) {
+                        return new Started(earlier, true);
+                      }
+                      earlier.startKey = null;
+                      earlier.flush();
+                    }
+                  }
                   Lease locked = runningRelease(leaseId, LockModeType.PESSIMISTIC_WRITE);
                   List<LeaseExec> running =
                       LeaseExec.<LeaseExec>list(
@@ -151,11 +187,17 @@ public class LeaseCommands {
                   made.envKeys = LeaseSpecs.text(array(List.copyOf(env.keySet())));
                   made.secretEnv = secretEnv;
                   made.workdir = start.workdir();
+                  made.startKey = key;
                   made.state = LeaseExec.RUNNING;
                   made.createdAt = Instant.now();
                   made.persist();
-                  return made;
+                  return new Started(made, false);
                 });
+    if (started.existing()) {
+      LOG.infof("%s asked again for command %s in lease %s", ownerApp, started.exec().id, leaseId);
+      return new Started(get(leaseId, started.exec().id), true);
+    }
+    LeaseExec row = started.exec();
     Exec frame =
         new Exec(
             Ids.newId(),
@@ -172,7 +214,7 @@ public class LeaseCommands {
     if (outcome instanceof TargetExec.Answered answered
         && answered.result().status() == DockerStatus.OK) {
       LOG.infof("%s started command %s in lease %s", ownerApp, row.id, leaseId);
-      return update(row.id, r -> r.startedAt = Instant.now());
+      return new Started(update(row.id, r -> r.startedAt = Instant.now()), false);
     }
     if (outcome instanceof TargetExec.TimedOut timedOut) {
       update(row.id, r -> r.startedAt = Instant.now());
@@ -454,6 +496,18 @@ public class LeaseCommands {
               change.accept(row);
               return row;
             });
+  }
+
+  /** A start's key, or null for none; 400 when it is not a short token. */
+  static String keyOf(String key) {
+    if (key == null) {
+      return null;
+    }
+    if (!START_KEY.matcher(key).matches()) {
+      throw TargetRefusal.badRequest(
+          "A start's key is 1 to 128 of A-Z, a-z, 0-9, '.', '_' and '-', not " + key);
+    }
+    return key;
   }
 
   /** A start's argv: its own, or its script wrapped; 400 when neither, both, or malformed. */

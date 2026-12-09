@@ -412,7 +412,9 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     PUT    /system/api/leases/{id}/memory {memoryMb}     resizeLeaseMemory: a RELEASE lease's MB in place
                                                      (qits-3601); shrink at once, grow when there is
                                                      room, the lease RUNNING meanwhile; its owner
-    POST   /system/api/leases/{id}/execs {argv|script, env, workdir, workKey}   startLeaseExec, 201
+    POST   /system/api/leases/{id}/execs {argv|script, env, workdir, workKey, key}   startLeaseExec,
+                                                     201; a key the lease holds already: that
+                                                     command, 200, nothing started
     GET    /system/api/leases/{id}/execs[/{execId}]   listLeaseExecs / getLeaseExec: states from the runner
     POST   /system/api/leases/{id}/execs/{execId}/cancel        cancelLeaseExec: TERM, KILL 10 s later
     GET    /system/api/leases/{id}/execs/{execId}/log-page?cursor=   leaseExecLogPage: byte cursor,

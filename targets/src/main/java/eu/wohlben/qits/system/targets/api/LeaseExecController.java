@@ -66,8 +66,9 @@ public class LeaseExecController {
           Map<String, String> env,
       @Schema(
               description =
-                  "Where it runs; default /workspace in a request's lease, /work/<workKey> in a"
-                      + " preparer, /tmp in a preparer for no request")
+                  "Where it runs; default /work/<workKey>, the same directory in a request's lease"
+                      + " and in a preparer (a request's lease sees it at /workspace too); /tmp in"
+                      + " a preparer for no request")
           String workdir,
       @Schema(
               description =
@@ -75,7 +76,15 @@ public class LeaseExecController {
                       + " /work/<workKey> by default, one at a time for each request. Absent: a"
                       + " command for no request, in /tmp. In a request's lease: absent or that"
                       + " lease's own")
-          String workKey) {}
+          String workKey,
+      @Schema(
+              description =
+                  "The caller's key for this start, 1 to 128 of [A-Za-z0-9._-], unique in the"
+                      + " lease. A start with a key a command holds already starts nothing and"
+                      + " answers that command (200), whatever it asks; one that never reached its"
+                      + " runner (FAILED, no startedAt) gives the key up. Absent: always a new"
+                      + " command")
+          String key) {}
 
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
@@ -88,10 +97,14 @@ public class LeaseExecController {
       description = "The command, RUNNING",
       content = @Content(schema = @Schema(implementation = TargetViews.ExecDto.class)))
   @APIResponse(
+      responseCode = "200",
+      description = "The command a start with the same key made already, in its current state",
+      content = @Content(schema = @Schema(implementation = TargetViews.ExecDto.class)))
+  @APIResponse(
       responseCode = "400",
       description =
           "Neither or both of argv and script, a bad environment key or value, a relative workdir,"
-              + " or a workKey that is not rel-…")
+              + " a workKey that is not rel-…, or a key that is not a short token")
   @APIResponse(responseCode = "403", description = "NOT_YOUR_LEASE")
   @APIResponse(responseCode = "404", description = "No such lease")
   @APIResponse(
@@ -109,13 +122,20 @@ public class LeaseExecController {
     if (request == null) {
       throw TargetRefusal.badRequest("A command is an argv or a script");
     }
-    var row =
+    var started =
         commands.start(
             LeaseController.leaseId(id),
             owners.application(identity),
             new LeaseCommands.Start(
-                request.argv(), request.script(), request.env(), request.workdir(), request.workKey()));
-    return Response.status(Response.Status.CREATED).entity(TargetViews.view(row)).build();
+                request.argv(),
+                request.script(),
+                request.env(),
+                request.workdir(),
+                request.workKey(),
+                request.key()));
+    return Response.status(started.existing() ? Response.Status.OK : Response.Status.CREATED)
+        .entity(TargetViews.view(started.exec()))
+        .build();
   }
 
   @GET

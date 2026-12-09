@@ -51,6 +51,10 @@ public class LeaseExec extends PanacheEntityBase {
 
   public String workdir;
 
+  /** The caller's key for its start (qits-3601): unique in the lease; null for none. */
+  @Column(name = "start_key")
+  public String startKey;
+
   /** RUNNING, EXITED, FAILED or CANCELLED. */
   @Column(nullable = false)
   public String state;

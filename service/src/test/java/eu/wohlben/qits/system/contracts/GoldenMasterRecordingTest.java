@@ -204,16 +204,21 @@ class GoldenMasterRecordingTest {
     // release preparer.
     String command = ProviderStates.A_RELEASE_LEASE_RUNNING_A_COMMAND;
     String exec = LEASE + "/execs/{execId}";
+    // A start with a key: a new command in a lease without it, and in the lease whose command holds
+    // it, that command (200), nothing started.
+    String keyedStart =
+        "{\"script\":\"mvn -B verify\",\"env\":{\"MAVEN_OPTS\":\"-Xmx2g\"},"
+            + "\"key\":\"" + ProviderStates.EXEC_KEY + "\"}";
     all.add(
         call(
-            command,
+            ProviderStates.A_RUNNING_RELEASE_LEASE,
             "startLeaseExec",
             "POST",
             LEASE + "/execs",
             201,
-            "{\"script\":\"mvn -B verify\",\"env\":{\"MAVEN_OPTS\":\"-Xmx2g\"},"
-                + "\"workdir\":\"/workspace\"}",
+            keyedStart,
             BEARER));
+    all.add(call(command, "startLeaseExec", "POST", LEASE + "/execs", 200, keyedStart, BEARER));
     all.add(call(command, "listLeaseExecs", "GET", LEASE + "/execs", 200, null, BEARER));
     all.add(call(command, "getLeaseExec", "GET", exec, 200, null, BEARER));
     all.add(call(command, "cancelLeaseExec", "POST", exec + "/cancel", 200, null, BEARER));

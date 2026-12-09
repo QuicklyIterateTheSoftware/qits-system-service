@@ -584,6 +584,9 @@ components:
         workdir:
           type: string
           description: Where it runs; null is the default for the lease
+        key:
+          type: string
+          description: The caller's key for its start; null for none
         state:
           type: string
           description: "RUNNING, EXITED (exitCode says how), FAILED (its shell died,\
@@ -1088,14 +1091,22 @@ components:
             \ from the log"
         workdir:
           type: string
-          description: "Where it runs; default /workspace in a request's lease, /work/<workKey>\
-            \ in a preparer, /tmp in a preparer for no request"
+          description: "Where it runs; default /work/<workKey>, the same directory\
+            \ in a request's lease and in a preparer (a request's lease sees it at\
+            \ /workspace too); /tmp in a preparer for no request"
         workKey:
           type: string
           description: "In a preparer: the request it works for, rel-<request>; it\
             \ runs in /work/<workKey> by default, one at a time for each request.\
             \ Absent: a command for no request, in /tmp. In a request's lease: absent\
             \ or that lease's own"
+        key:
+          type: string
+          description: "The caller's key for this start, 1 to 128 of [A-Za-z0-9._-],\
+            \ unique in the lease. A start with a key a command holds already starts\
+            \ nothing and answers that command (200), whatever it asks; one that never\
+            \ reached its runner (FAILED, no startedAt) gives the key up. Absent:\
+            \ always a new command"
     StartTargetSignInRequest:
       type: object
       required:
@@ -1840,9 +1851,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LeaseExec"
+        "200":
+          description: "The command a start with the same key made already, in its\
+            \ current state"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaseExec"
         "400":
           description: "Neither or both of argv and script, a bad environment key\
-            \ or value, a relative workdir, or a workKey that is not rel-…"
+            \ or value, a relative workdir, a workKey that is not rel-…, or a key\
+            \ that is not a short token"
         "403":
           description: NOT_YOUR_LEASE
         "404":
@@ -4160,4 +4179,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1209.64951
+  version: 2026.1209.91120

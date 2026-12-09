@@ -376,7 +376,7 @@ public class ProviderStates {
 
   /**
    * The same lease RUNNING on target {@code lab}, which offers 8000 MB of release memory, its work
-   * volume there, its runner connected.
+   * volume there, its runner connected; the runner starts a command it is asked to (qits-3601).
    */
   public static final String A_RUNNING_RELEASE_LEASE = "a running release lease";
 
@@ -419,7 +419,8 @@ public class ProviderStates {
 
   /**
    * {@link #A_RUNNING_RELEASE_LEASE} running one command (qits-3601), {@code mvn -B verify} with
-   * {@code MAVEN_OPTS} and the secret {@code QITS_TOKEN} in its environment, the runner answering its
+   * {@code MAVEN_OPTS} and the secret {@code QITS_TOKEN} in its environment, started with the key
+   * {@value #EXEC_KEY} (a start with that key answers it), the runner answering its
    * exec frames: it reports the command RUNNING, cancels it (CANCELLED, exit 143), pages its log
    * ({@link #EXEC_LOG}) and starts any other. Params as {@link #tenantLease}'s and {@code execId}.
    */
@@ -435,6 +436,9 @@ public class ProviderStates {
 
   /** {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND}'s command. */
   static final String EXEC_ID = Freezer.frozenId(6);
+
+  /** The key {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND}'s command was started with. */
+  static final String EXEC_KEY = "verify-1";
 
   /** The preparer lease of {@link #A_STANDING_RELEASE_PREPARER}, as the reconcile made it. */
   static final String PREPARER_SPEC =
@@ -735,7 +739,13 @@ public class ProviderStates {
     states.put(A_RUNNING_AGENT_LEASE, () -> tenantLease(AGENTS, LeaseState.RUNNING));
     states.put(AN_UNUSED_AGENT_WORK_VOLUME, this::anUnusedAgentWorkVolume);
     states.put(A_QUEUED_RELEASE_LEASE, () -> tenantLease(RELEASES, LeaseState.QUEUED));
-    states.put(A_RUNNING_RELEASE_LEASE, () -> tenantLease(RELEASES, LeaseState.RUNNING));
+    states.put(
+        A_RUNNING_RELEASE_LEASE,
+        () -> {
+          Setup setup = tenantLease(RELEASES, LeaseState.RUNNING);
+          runner.answeringExec(ProviderStates::execAnswer);
+          return setup;
+        });
     states.put(A_TARGET_OFFERING_RELEASE_MEMORY, () -> aTargetOfferingReleaseMemory(false));
     states.put(A_HELD_RELEASE_WORK_VOLUME, () -> aTargetOfferingReleaseMemory(true));
     states.put(AN_EXITED_RELEASE_LEASE, this::anExitedReleaseLease);
@@ -1376,6 +1386,7 @@ public class ProviderStates {
               row.envKeys = "[\"MAVEN_OPTS\",\"QITS_TOKEN\"]";
               row.secretEnv = true;
               row.workdir = null;
+              row.startKey = EXEC_KEY;
               row.state = eu.wohlben.qits.system.targets.entity.LeaseExec.RUNNING;
               row.createdAt = TargetRows.T0;
               row.startedAt = TargetRows.T0;

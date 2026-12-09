@@ -151,7 +151,9 @@ another application's lease), `STEP_NOT_STARTED` or `STEP_LOG_GONE`; a lease of 
 2026-12-09). `LeaseCommands` (`/leases/{id}/execs`, `LeaseExecController`) starts, reads, cancels
 and pages commands through the runner's `exec` frame (`TargetExec`); a `lease_exec` row per command,
 its env keys only, never a value. At most 4 run in a lease, `release.preparer-concurrency` in a
-preparer, one at a time per work key there. Repository code is trusted: no wall between requests.
+preparer, one at a time per work key there. A start may carry the caller's `key` (`start_key`,
+unique per lease): a repeat answers the command it made (200), unless that one never reached its
+runner. Repository code is trusted: no wall between requests.
 `PUT /leases/{id}/memory` (`Leases.resize`) resizes a RELEASE lease in place: a growth waits in
 `release_memory_requested`, queued with the QUEUED RELEASE leases (`TargetAllocation.growthOf`);
 the estate's per-lease `memory` carries the limit, `release.checkout-memory` at 0 MB.

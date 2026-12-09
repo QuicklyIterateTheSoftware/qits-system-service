@@ -307,6 +307,65 @@ class ReleaseExecTest {
   }
 
   @Test
+  void aStartWithAKeyItsLeaseHoldsAnswersThatCommandAndStartsNothing() throws Exception {
+    UUID lease = running(0, "rel-rr-1");
+    // never reached a runner: the key is given up to the next start
+    start(lease, "{\"argv\":[\"true\"],\"key\":\"build.1\"}")
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("TARGET_UNAVAILABLE"));
+    connect();
+    UUID first = startedOk(lease, "{\"argv\":[\"true\"],\"key\":\"build.1\"}");
+    assertEquals(
+        1L,
+        QuarkusTransaction.requiringNew()
+            .call(() -> LeaseExec.count("startKey is null and state = ?1", LeaseExec.FAILED)),
+        "the failed start gave its key up");
+
+    // repeated: the same command, 200, and nothing started
+    long before = QuarkusTransaction.requiringNew().call(() -> LeaseExec.count());
+    Response again = start(lease, "{\"argv\":[\"other\"],\"key\":\"build.1\"}");
+    again
+        .then()
+        .statusCode(200)
+        .body("id", equalTo(first.toString()))
+        .body("key", equalTo("build.1"))
+        .body("argv", equalTo(List.of("true")));
+    assertEquals(before, QuarkusTransaction.requiringNew().call(() -> LeaseExec.count()));
+    release()
+        .get(LEASES + "/" + lease + "/execs/" + first)
+        .then()
+        .statusCode(200)
+        .body("key", equalTo("build.1"));
+    release()
+        .get(LEASES + "/" + lease + "/execs")
+        .then()
+        .statusCode(200)
+        .body("findAll { it.key == 'build.1' }.size()", equalTo(1));
+
+    // a key is the lease's own
+    UUID second = running(0, "rel-rr-2");
+    startedOk(second, "{\"argv\":[\"true\"],\"key\":\"build.1\"}");
+    // a start the runner never answered is found again too
+    Response late = start(lease, "{\"argv\":[\"true\"],\"key\":\"late_2\"}");
+    late.then().statusCode(504);
+    UUID lateId =
+        QuarkusTransaction.requiringNew()
+            .call(() -> LeaseExec.<LeaseExec>find("startKey", "late_2").firstResult().id);
+    start(lease, "{\"argv\":[\"true\"],\"key\":\"late_2\"}")
+        .then()
+        .statusCode(200)
+        .body("id", equalTo(lateId.toString()));
+
+    // a malformed key is refused before anything is written
+    long rows = QuarkusTransaction.requiringNew().call(() -> LeaseExec.count());
+    for (String key : List.of("", "a b", "a/b", "x".repeat(129), "ü")) {
+      start(lease, "{\"argv\":[\"true\"],\"key\":\"" + key + "\"}").then().statusCode(400);
+    }
+    assertEquals(rows, QuarkusTransaction.requiringNew().call(() -> LeaseExec.count()));
+  }
+
+  @Test
   void aLeaseRunsAtMostFourCommandsAndAPreparerOneForEachRequest() throws Exception {
     connect();
     UUID lease = running(0, "rel-rr-1");

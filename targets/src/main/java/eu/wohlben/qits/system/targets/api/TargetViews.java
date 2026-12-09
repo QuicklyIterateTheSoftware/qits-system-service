@@ -460,6 +460,7 @@ public class TargetViews {
       @Schema(description = "The keys of its environment; the values are never stored or shown")
           List<String> envKeys,
       @Schema(description = "Where it runs; null is the default for the lease") String workdir,
+      @Schema(description = "The caller's key for its start; null for none") String key,
       @Schema(
               description =
                   "RUNNING, EXITED (exitCode says how), FAILED (its shell died, its container was"
@@ -708,6 +709,7 @@ public class TargetViews {
         eu.wohlben.qits.system.targets.runner.LeaseCommands.strings(row.argv),
         eu.wohlben.qits.system.targets.runner.LeaseCommands.strings(row.envKeys),
         row.workdir,
+        row.startKey,
         row.state,
         row.exitCode,
         row.oomKilled,
