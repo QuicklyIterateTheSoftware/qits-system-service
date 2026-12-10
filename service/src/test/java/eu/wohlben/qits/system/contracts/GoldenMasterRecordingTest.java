@@ -220,6 +220,16 @@ class GoldenMasterRecordingTest {
             BEARER));
     all.add(call(command, "startLeaseExec", "POST", LEASE + "/execs", 200, keyedStart, BEARER));
     all.add(call(command, "listLeaseExecs", "GET", LEASE + "/execs", 200, null, BEARER));
+    // qits-3545: by its key, the one command that holds it, and not the lease's others.
+    all.add(
+        call(
+            ProviderStates.A_RELEASE_LEASE_RUNNING_A_COMMAND_AFTER_AN_ENDED_ONE,
+            "listLeaseExecs",
+            "GET",
+            LEASE + "/execs?key=" + ProviderStates.EXEC_KEY,
+            200,
+            null,
+            BEARER));
     all.add(call(command, "getLeaseExec", "GET", exec, 200, null, BEARER));
     all.add(call(command, "cancelLeaseExec", "POST", exec + "/cancel", 200, null, BEARER));
     all.add(call(command, "leaseExecLogPage", "GET", exec + "/log-page?cursor=0", 200, null, BEARER));

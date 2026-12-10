@@ -147,12 +147,25 @@ public class LeaseExecController {
   })
   @Operation(
       operationId = "listLeaseExecs",
-      summary = "The lease's commands, oldest first, their states read from the runner")
-  @APIResponse(responseCode = "200", description = "The commands")
+      summary =
+          "The lease's commands, oldest first, their states read from the runner; with `key`, only"
+              + " the command started with that key")
+  @APIResponse(
+      responseCode = "200",
+      description = "The commands: with `key`, the one that holds it, or none")
+  @APIResponse(responseCode = "400", description = "A key that is not a short token")
   @APIResponse(responseCode = "404", description = "No such lease, or not the caller's")
-  public List<TargetViews.ExecDto> list(@PathParam("id") String id) {
+  public List<TargetViews.ExecDto> list(
+      @PathParam("id") String id,
+      @Parameter(
+              description =
+                  "A start's key (qits-3545): answers only the command that holds it, at most one."
+                      + " A preparer runs thousands of commands, and a caller that looks for one"
+                      + " must not read them all")
+          @QueryParam("key")
+          String key) {
     UUID leaseId = readable(id);
-    return commands.list(leaseId).stream().map(TargetViews::view).toList();
+    return commands.list(leaseId, key).stream().map(TargetViews::view).toList();
   }
 
   @GET

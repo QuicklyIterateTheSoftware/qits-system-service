@@ -42,7 +42,7 @@
          is meant to be edited by hand. Deliberately NOT a -SNAPSHOT: the image build resolves this
          reactor from source, so a snapshot coordinate would only invite a resolver to look for one
          in a repository that will never hold it. -->
-    <version>2026.1210.91823</version>
+    <version>2026.1210.102443</version>
     <packaging>pom</packaging>
     <name>qits-platform-system</name>
 
@@ -130,7 +130,7 @@
              rather than reporting UNKNOWN until its first lease. Same pin qits-projects-service
              carries for the refinement image, moved by qits-maintenance on maintenance/dependencies
              like any other internal pin; never by hand. -->
-        <qits.workspace-daemon-protocol.version>2026.1210.35030</qits.workspace-daemon-protocol.version>
+        <qits.workspace-daemon-protocol.version>2026.1210.94252</qits.workspace-daemon-protocol.version>
         <!-- THE NODE MIRROR'S IMAGE (qits-3010): qits-mirror-node-daemon's qits-mirror-node-image
              carries MirrorNodeImage.VERSION, the qits/qits-mirror-node tag of the release that
              published it, and every ack with nodeMirror on names that image unless a deployment
@@ -201,7 +201,7 @@
         <!-- qits-certificates-client (qits-3258): the public certificate held in memory, fetched
              from qits-certificates and served per handshake, so a new one needs no restart. Test
              scope: qits-certificates' golden masters, which its consumer pact is built from. -->
-        <qits.certificates-client.version>2026.1210.10411</qits.certificates-client.version>
+        <qits.certificates-client.version>2026.1210.90327</qits.certificates-client.version>
         <qits.certificates-golden-masters.version>2026.1210.35900</qits.certificates-golden-masters.version>
     </properties>
 

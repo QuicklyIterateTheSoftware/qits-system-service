@@ -419,7 +419,9 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     POST   /system/api/leases/{id}/execs {argv|script, env, workdir, workKey, key}   startLeaseExec,
                                                      201; a key the lease holds already: that
                                                      command, 200, nothing started
-    GET    /system/api/leases/{id}/execs[/{execId}]   listLeaseExecs / getLeaseExec: states from the runner
+    GET    /system/api/leases/{id}/execs[/{execId}]   listLeaseExecs / getLeaseExec: states from the runner;
+                                                     ?key= answers only the command of that start key
+                                                     (qits-3545), none or one
     POST   /system/api/leases/{id}/execs/{execId}/cancel        cancelLeaseExec: TERM, KILL 10 s later
     GET    /system/api/leases/{id}/execs/{execId}/log-page?cursor=   leaseExecLogPage: byte cursor,
                                                      256 KiB, secrets ***; writes its owner, reads
@@ -529,6 +531,11 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   (else were asked for) before then are deleted, `gc-batch` (1000) per transaction. The newest
   granted lease of each target and slot type is kept, since placement prices that type at its
   charge. `GET /system/api/leases` lists no ENDED lease unless `state=ENDED` is asked for.
+- **An ended command is collected after `qits.system.leases.exec-retention` (PT24H)** (qits-3545,
+  `control/LeaseExecRetention`, on the lease schedule): every RELEASE lease's commands that are not
+  RUNNING and ended (else were asked for) before then are deleted, `gc-batch` per transaction. The
+  newest `exec-keep` (100) of each lease stay. A standing preparer is never ENDED, so its commands
+  went nowhere before: 1,742 on 2026-12-10.
 - **`target_audit`**: who did what to a target or lease beyond its owner's doors (`TargetAuditLog`,
   its own transaction per row): actor, `qits:*` roles, target, lease, operation, outcome, detail.
 - **Docker on a target, over the runner socket** (epic qits-1621, `api/TargetDockerController`,

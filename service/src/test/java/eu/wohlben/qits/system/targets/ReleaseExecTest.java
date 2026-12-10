@@ -365,6 +365,72 @@ class ReleaseExecTest {
     assertEquals(rows, QuarkusTransaction.requiringNew().call(() -> LeaseExec.count()));
   }
 
+  /** An ended command of {@code lease}, started with {@code key} (null: none), written directly. */
+  private static UUID ended(UUID lease, String key, Instant at) {
+    UUID id = UUID.randomUUID();
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              LeaseExec row = new LeaseExec();
+              row.id = id;
+              row.leaseId = lease;
+              row.argv = "[\"true\"]";
+              row.envKeys = "[]";
+              row.startKey = key;
+              row.state = LeaseExec.EXITED;
+              row.exitCode = 0;
+              row.createdAt = at;
+              row.startedAt = at;
+              row.endedAt = at;
+              row.persist();
+            });
+    return id;
+  }
+
+  @Test
+  void aListingWithAKeyAnswersOnlyTheCommandThatHoldsIt() {
+    // qits-3545: a preparer's 1,742 commands no longer fit in one answer; a caller that looks for
+    // one command asks for its key
+    UUID lease = running(0, "rel-rr-1");
+    Instant t0 = Instant.parse("2026-12-10T00:00:00Z");
+    ended(lease, null, t0);
+    UUID one = ended(lease, "step.1", t0.plusSeconds(1));
+    ended(lease, "step.2", t0.plusSeconds(2));
+    UUID elsewhere = running(0, "rel-rr-2");
+    ended(elsewhere, "step.3", t0);
+
+    release().get(LEASES + "/" + lease + "/execs").then().statusCode(200).body("", hasSize(3));
+    release()
+        .queryParam("key", "step.1")
+        .get(LEASES + "/" + lease + "/execs")
+        .then()
+        .statusCode(200)
+        .body("", hasSize(1))
+        .body("[0].id", equalTo(one.toString()))
+        .body("[0].key", equalTo("step.1"));
+    operator()
+        .queryParam("key", "step.1")
+        .get(LEASES + "/" + lease + "/execs")
+        .then()
+        .statusCode(200)
+        .body("", hasSize(1));
+    // a key of another lease, or none at all: no command
+    release()
+        .queryParam("key", "step.3")
+        .get(LEASES + "/" + lease + "/execs")
+        .then()
+        .statusCode(200)
+        .body("", hasSize(0));
+    release()
+        .queryParam("key", "never")
+        .get(LEASES + "/" + lease + "/execs")
+        .then()
+        .statusCode(200)
+        .body("", hasSize(0));
+    release().queryParam("key", "a b").get(LEASES + "/" + lease + "/execs").then().statusCode(400);
+    other().queryParam("key", "step.1").get(LEASES + "/" + lease + "/execs").then().statusCode(404);
+  }
+
   @Test
   void aLeaseRunsAtMostFourCommandsAndAPreparerOneForEachRequest() throws Exception {
     connect();

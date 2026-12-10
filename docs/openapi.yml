@@ -1940,7 +1940,8 @@ paths:
       - SecurityScheme:
         - qits:system
     get:
-      summary: "The lease's commands, oldest first, their states read from the runner"
+      summary: "The lease's commands, oldest first, their states read from the runner;\
+        \ with `key`, only the command started with that key"
       operationId: listLeaseExecs
       parameters:
       - name: id
@@ -1948,15 +1949,24 @@ paths:
         required: true
         schema:
           type: string
+      - description: "A start's key (qits-3545): answers only the command that holds\
+          \ it, at most one. A preparer runs thousands of commands, and a caller that\
+          \ looks for one must not read them all"
+        name: key
+        in: query
+        schema:
+          type: string
       responses:
         "200":
-          description: The commands
+          description: "The commands: with `key`, the one that holds it, or none"
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: "#/components/schemas/LeaseExec"
+        "400":
+          description: A key that is not a short token
         "404":
           description: "No such lease, or not the caller's"
         "401":
@@ -4235,4 +4245,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1209.153859
+  version: 2026.1210.102443

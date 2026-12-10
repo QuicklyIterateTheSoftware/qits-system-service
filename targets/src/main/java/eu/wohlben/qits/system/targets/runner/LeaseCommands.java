@@ -242,11 +242,22 @@ public class LeaseCommands {
     throw refusal;
   }
 
-  /** The lease's commands, oldest first, refreshed from its runner while it runs. */
-  public List<LeaseExec> list(UUID leaseId) {
+  /**
+   * The lease's commands, oldest first, refreshed from its runner while it runs; with a {@code
+   * key} (qits-3545), only the command that holds it: none or one, as a key is unique in its lease.
+   *
+   * @throws TargetRefusal 400 for a key that is not a short token
+   */
+  public List<LeaseExec> list(UUID leaseId, String key) {
+    String wanted = keyOf(key);
     refresh(leaseId);
     return QuarkusTransaction.requiringNew()
-        .call(() -> LeaseExec.<LeaseExec>list("leaseId = ?1 order by createdAt, id", leaseId));
+        .call(
+            () ->
+                wanted == null
+                    ? LeaseExec.<LeaseExec>list("leaseId = ?1 order by createdAt, id", leaseId)
+                    : LeaseExec.<LeaseExec>list(
+                        "leaseId = ?1 and startKey = ?2 order by createdAt, id", leaseId, wanted));
   }
 
   /**

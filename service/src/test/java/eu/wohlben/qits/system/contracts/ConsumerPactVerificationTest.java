@@ -456,6 +456,11 @@ class ConsumerPactVerificationTest {
     return states.params(ProviderStates.A_RELEASE_LEASE_RUNNING_A_COMMAND);
   }
 
+  @State(ProviderStates.A_RELEASE_LEASE_RUNNING_A_COMMAND_AFTER_AN_ENDED_ONE)
+  Map<String, String> aReleaseLeaseRunningACommandAfterAnEndedOne() {
+    return states.params(ProviderStates.A_RELEASE_LEASE_RUNNING_A_COMMAND_AFTER_AN_ENDED_ONE);
+  }
+
   @State(ProviderStates.A_STANDING_RELEASE_PREPARER)
   Map<String, String> aStandingReleasePreparer() {
     return states.params(ProviderStates.A_STANDING_RELEASE_PREPARER);
