@@ -13,12 +13,14 @@ erDiagram
     boolean builds "not null"
     uuid causation_id
     string detail
+    string digest
     instant ended_at
     instant ending_nudged_at
     instant ending_since
     int exit_code
     long generation "not null"
     instant granted_at
+    jsonb image_build
     long memory_limit_bytes
     long memory_peak_bytes
     long oom_events
