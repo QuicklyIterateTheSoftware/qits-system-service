@@ -68,11 +68,11 @@ resources: postgresql:db, postgresql:eventstream:qits_system_eventstream, idp:cl
 # `groups[]=${DOCKER_GID}`, because the socket is root:docker 0660 and this image runs as uid 1001.
 # Without both, the CLI is present and every call is a permission denial.
 
-# PRIVATE (qits-2742, umbrella qits-2737): served by qits-edge-private and qits-edge-overlay only,
-# reached through the WireGuard tunnel or the qits-private overlay. A service sits on exactly one
+# PRIVATE (qits-2742, umbrella qits-2737): on qits-private only, reached directly at its own address
+# through the WireGuard gateway or the qits-private overlay. A service sits on exactly one
 # network (qits-2174), and this one was the last control plane on the public internet: a stolen
-# bearer drove every target's docker socket from anywhere. Every caller now reaches it through the
-# private edge:
+# bearer drove every target's docker socket from anywhere. Every caller now reaches it on
+# qits-private:
 #   - qits-ci, qits-agents, qits-projects, qits-workspaces and qits-maintenance (qits.system.url),
 #     the MCP service and the landing app's System page, all on qits-private, through the VIP;
 #   - the `qits targets` CLI: on a workstation through the network-access companion, in a container
@@ -87,8 +87,8 @@ resources: postgresql:db, postgresql:eventstream:qits_system_eventstream, idp:cl
 #     call it again.
 # What it dials itself (idp, qits-events, observability, the host's docker socket) keeps working
 # from qits-private: through docker_gwbridge while those are public, on qits-private once they are
-# not. The public edge answers `system` as withdrawn (421), and HostRecords rewrites
-# system.qits.<domain> to the tunnel address; never write that record by hand.
+# not. qits-dns answers system.qits.<domain> with this service's own address
+# (`ingress: direct`); never write that record by hand.
 #
 # A NEW TARGET WITHOUT A TUNNEL can no longer fetch install.sh nor join the network from the public
 # internet. It joins by hand until onboarding (qits-2749) exists: README "Installing a target without
@@ -126,9 +126,8 @@ binds: /var/run/docker.sock:/var/run/docker.sock
 
 # Direct ingress, release A (qits-3260): the deployer hands the service the platform certificate
 # (QITS_TLS_CERT_FILE, QITS_TLS_KEY_FILE, QITS_SERVED_HOSTS), and qits-ingress-core turns on TLS on
-# 443 and the gate on 8080 and 443. The edge still owns the name and proxies to 8080 with a bearer,
-# which the gate accepts. The cutover is a later release with `ingress: direct`. Revert: delete these
-# two lines, or set QITS_INGRESS_TLS_ENABLED=false with `qits deployments settings set`.
+# 443 and the gate on 8080 and 443. Callers reach 443 directly (`ingress: direct`, below). Revert:
+# delete these two lines, or set QITS_INGRESS_TLS_ENABLED=false with `qits deployments settings set`.
 tls: wildcard
 # DIRECT (qits-3289): callers reach this service directly, at its own address on the private
 # network, through the WireGuard gateway or from the overlay. The edges no longer serve the name.
