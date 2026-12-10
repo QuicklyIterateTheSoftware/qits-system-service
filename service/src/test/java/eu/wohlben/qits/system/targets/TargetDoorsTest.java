@@ -1420,7 +1420,8 @@ class TargetDoorsTest {
     created
         .then()
         .statusCode(201)
-        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='6'"));
+        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='6'"))
+        .body("target.slots.setting", equalTo(6));
     String id = created.path("target.id");
     admin()
         .contentType("application/json")
@@ -1428,33 +1429,104 @@ class TargetDoorsTest {
         .post(API + "/" + id + "/registration-token")
         .then()
         .statusCode(200)
-        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='8'"));
+        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='8'"))
+        .body("target.slots.setting", equalTo(8))
+        .body("target.slotsTotal", equalTo(8));
+    // qits-3696: the named total is the setting now, so a rotation naming none carries it.
     admin()
         .contentType("application/json")
         .body("{}")
         .post(API + "/" + id + "/registration-token")
         .then()
         .statusCode(200)
-        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='2'"));
+        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='8'"));
     admin()
         .post(API + "/" + id + "/registration-token")
         .then()
         .statusCode(200)
-        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='2'"));
+        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='8'"));
     admin()
         .contentType("application/json")
         .body("{\"slots\":null}")
         .post(API + "/" + id + "/registration-token")
         .then()
         .statusCode(200)
-        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='2'"));
+        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='8'"))
+        .body("target.slots.setting", equalTo(8));
     admin()
         .contentType("application/json")
         .body("{\"slots\":\"many\"}")
         .post(API + "/" + id + "/registration-token")
         .then()
         .statusCode(400);
-    assertEquals(0, targets.get(UUID.fromString(id)).slotsTotal, "the named total is not stored");
+    // An operator's patch clearing the setting is what hands the total back to the runner's.
+    patch(UUID.fromString(id), "{\"slots\":null}").then().statusCode(200);
+    admin()
+        .post(API + "/" + id + "/registration-token")
+        .then()
+        .statusCode(200)
+        .body("installLine", containsString("QITS_SYSTEM_RUNNER_SLOTS='2'"));
+  }
+
+  /**
+   * qits-3696: a create's explicit slots are the target's slots setting, the operator's ceiling,
+   * which the memory may only lower.
+   */
+  @Test
+  void aTargetCreatedWithSlotsKeepsThemAsItsSettingWhichTheMemoryMayOnlyLower() {
+    Response created =
+        admin().contentType("application/json").body("{\"name\":\"lab\",\"slots\":2}").post(API);
+    created
+        .then()
+        .statusCode(201)
+        .body("target.slotsTotal", equalTo(2))
+        .body("target.slots.setting", equalTo(2))
+        .body("target.slots.source", equalTo("SETTING"));
+    UUID id = UUID.fromString(created.path("target.id"));
+    assertEquals(Integer.valueOf(2), targets.get(id).slotsSetting);
+    UUID ran = UUID.randomUUID();
+    TargetRows.lease(ran, SlotType.CI, "qits-ci", "run-1", LeaseState.ENDED, id);
+    TargetRows.memoryLimit(ran, "6g");
+    // 64 − 2 = 62 GiB holds ten 6g leases: the setting is the total.
+    TargetRows.memory(id, 64 * GIB, null);
+    recalculate(id)
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(2))
+        .body("slots.byMemory", equalTo(10))
+        .body("slots.source", equalTo("SETTING"));
+    // 8 − 2 = 6 GiB holds one: the memory lowers it, and the setting is kept.
+    TargetRows.memory(id, 8 * GIB, null);
+    recalculate(id)
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(1))
+        .body("slots.setting", equalTo(2))
+        .body("slots.source", equalTo("MEMORY"));
+  }
+
+  /** qits-3696: a create naming no slots writes no setting, and the memory decides as before. */
+  @Test
+  void aTargetCreatedWithoutSlotsTakesItsTotalFromItsMemory() {
+    Response created = create("lab", "null");
+    created
+        .then()
+        .statusCode(201)
+        .body("target.slotsTotal", equalTo(0))
+        .body("target.slots.setting", nullValue());
+    UUID id = UUID.fromString(created.path("target.id"));
+    assertNull(targets.get(id).slotsSetting);
+    UUID ran = UUID.randomUUID();
+    TargetRows.lease(ran, SlotType.CI, "qits-ci", "run-1", LeaseState.ENDED, id);
+    TargetRows.memoryLimit(ran, "6g");
+    // 16 − 2 = 14 GiB holds two 6g leases.
+    TargetRows.memory(id, 16 * GIB, null);
+    recalculate(id)
+        .then()
+        .statusCode(200)
+        .body("slotsTotal", equalTo(2))
+        .body("slots.setting", nullValue())
+        .body("slots.source", equalTo("MEMORY"));
   }
 
   @Test

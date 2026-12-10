@@ -186,7 +186,9 @@ reads it for its delivery desk's slots: a desk's capacity is `grantable` WORKSPA
 configured number. Change the rule and this follows; `TargetGrantableTest` is its table.
 
 **`slots_total` is the effective total, and only `Targets.recalculateInTransaction` writes it**
-(qits-2940). It is the smaller of `slots_setting` (the patch door's `slots`, an operator's ceiling)
+(qits-2940). It is the smaller of `slots_setting` (an operator's ceiling: the patch door's `slots`,
+or the `slots` a create or a registration-token rotation names, qits-3696, so a target installed
+with `slots: 0` is never sized by its memory into slots, or warm images, it was not meant to run)
 and `slots_by_memory` (`SlotAllocator.slotsByMemory`: the most leases of one type the capacity holds,
 less the builder for CI or once CI is reserved, each type priced by `TargetAllocation.
 pricesInTransaction` — its last charge there, else the estate's newest), where either is known,
