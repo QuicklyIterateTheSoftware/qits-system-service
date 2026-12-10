@@ -483,7 +483,15 @@ public class TargetViews {
               description =
                   "The name of the repository a RELEASE lease is for, in its own project"
                       + " (qits-3545); else null")
-          String repository) {}
+          String repository,
+      @Schema(
+              description =
+                  "Structured build specification of an IMAGE_BUILD lease (qits-3379); else null")
+          JsonNode imageBuild,
+      @Schema(
+              description =
+                  "Image digest built or pushed by an IMAGE_BUILD lease (qits-3379); else null")
+          String digest) {}
 
   @Schema(name = "LeaseExec")
   public record ExecDto(
@@ -743,7 +751,9 @@ public class TargetViews {
         lease.releaseMemoryRequested,
         lease.memoryLimitBytes,
         lease.role,
-        lease.repository);
+        lease.repository,
+        LeaseSpecs.parse(lease.imageBuild),
+        lease.digest);
   }
 
   public static ExecDto view(eu.wohlben.qits.system.targets.entity.LeaseExec row) {

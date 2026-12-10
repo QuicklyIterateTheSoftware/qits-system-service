@@ -47,6 +47,8 @@ class ReleaseLeasesTest {
 
   @Inject TargetAllocation allocation;
 
+  @Inject eu.wohlben.qits.system.targets.control.Leases leases;
+
   @Inject WorkVolumes workVolumes;
 
   @Inject ContractBearers bearers;
@@ -442,6 +444,93 @@ class ReleaseLeasesTest {
                 + repository(project, "qits")
                 + ",\"spec\":{\"image\":"
                 + "\"registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1\"}}")
+        .post(LEASES)
+        .then()
+        .statusCode(400);
+  }
+
+  @Test
+  void anImageBuildLeaseDrawsReleaseMemoryCarriesImageBuildAndRecordsDigest() throws Exception {
+    UUID target = connectedLab();
+    offer(target, "8000").then().statusCode(200);
+    hold("rel-rr-img").then().statusCode(201);
+
+    String id =
+        service("dev-qits-release")
+            .contentType("application/json")
+            .body(
+                "{\"slotType\":\"IMAGE_BUILD\",\"ownerRef\":\"rel-rr-img-build\",\"workKey\":\"rel-rr-img\","
+                    + "\"releaseMemory\":4000,"
+                    + "\"spec\":{\"image\":\"registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1\",\"user\":\"build\"},"
+                    + "\"imageBuild\":{\"worktree\":\"worktrees/fold\",\"context\":\".\",\"dockerfileDir\":\"docker\",\"buildArgs\":{\"QITS_DOMAIN\":\"wohlben.eu\"}}}")
+            .post(LEASES)
+            .then()
+            .statusCode(201)
+            .body("slotType", equalTo("IMAGE_BUILD"))
+            .body("releaseMemory", equalTo(4000))
+            .body("imageBuild.worktree", equalTo("worktrees/fold"))
+            .body("digest", nullValue())
+            .extract()
+            .path("id");
+    UUID lease = UUID.fromString(id);
+
+    allocation.pass();
+    Estate sent =
+        runner.await(
+            Estate.class,
+            e -> e.leases().stream().anyMatch(l -> l.leaseId().equals(lease.toString())));
+    var entry =
+        sent.leases().stream()
+            .filter(l -> l.leaseId().equals(lease.toString()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(
+        eu.wohlben.qits.systemrunner.protocol.SlotType.IMAGE_BUILD, entry.slotType());
+    assertEquals("worktrees/fold", entry.imageBuild().worktree());
+
+    String digest = "sha256:" + "b".repeat(64);
+    leases.apply(
+        target,
+        List.of(
+            new eu.wohlben.qits.system.targets.control.Leases.Held(
+                lease,
+                "EXITED",
+                entry.specHash(),
+                0,
+                null,
+                null,
+                null,
+                null,
+                false,
+                List.of(),
+                false,
+                null,
+                digest)));
+    service("dev-qits-release")
+        .get(LEASES + "/" + lease)
+        .then()
+        .statusCode(200)
+        .body("state", equalTo("EXITED"))
+        .body("exitCode", equalTo(0))
+        .body("digest", equalTo(digest));
+
+    // Refusals: missing imageBuild or setting QITS_RELEASE_STEP
+    service("dev-qits-release")
+        .contentType("application/json")
+        .body(
+            "{\"slotType\":\"IMAGE_BUILD\",\"ownerRef\":\"rel-rr-img-bad1\",\"workKey\":\"rel-rr-img\","
+                + "\"releaseMemory\":4000,"
+                + "\"spec\":{\"image\":\"registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1\",\"user\":\"build\"}}")
+        .post(LEASES)
+        .then()
+        .statusCode(400);
+    service("dev-qits-release")
+        .contentType("application/json")
+        .body(
+            "{\"slotType\":\"IMAGE_BUILD\",\"ownerRef\":\"rel-rr-img-bad2\",\"workKey\":\"rel-rr-img\","
+                + "\"releaseMemory\":4000,"
+                + "\"spec\":{\"image\":\"registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1\",\"user\":\"build\",\"env\":{\"QITS_RELEASE_STEP\":\"echo hi\"}},"
+                + "\"imageBuild\":{\"worktree\":\"worktrees/fold\"}}")
         .post(LEASES)
         .then()
         .statusCode(400);

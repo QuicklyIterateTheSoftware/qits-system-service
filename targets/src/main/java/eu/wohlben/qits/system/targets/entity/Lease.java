@@ -90,6 +90,15 @@ public class Lease extends PanacheEntityBase implements CausedRow {
   @Column(name = "repository")
   public String repository;
 
+  /** Structured build spec of an {@link SlotType#IMAGE_BUILD} lease (qits-3379); null else. */
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "image_build", columnDefinition = "jsonb")
+  public String imageBuild;
+
+  /** Image digest built or pushed by an {@link SlotType#IMAGE_BUILD} lease (qits-3379); null else. */
+  @Column(name = "digest")
+  public String digest;
+
   /** {@link #PREPARER} for a target's standing release preparer (qits-3601), else null. */
   @Column(name = "role")
   public String role;

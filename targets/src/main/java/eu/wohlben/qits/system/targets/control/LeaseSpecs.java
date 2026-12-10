@@ -64,13 +64,24 @@ public final class LeaseSpecs {
     if (image == null || !image.isTextual() || image.asText().isBlank()) {
       throw TargetRefusal.badRequest("A lease's spec needs an image");
     }
-    String prefix = slotImages.get(type.key());
+    String prefix =
+        slotImages.getOrDefault(
+            type.key(),
+            type == SlotType.IMAGE_BUILD ? slotImages.get(SlotType.RELEASE.key()) : null);
     if (prefix == null || prefix.isBlank() || !allowed(image.asText(), prefix)) {
       throw TargetRefusal.badRequest(
           TargetRefusal.IMAGE_NOT_ALLOWED,
           "A " + type.name() + " slot runs only " + prefix + " images, not " + image.asText());
     }
     requireShape(spec);
+    if (type == SlotType.IMAGE_BUILD) {
+      JsonNode env = spec.get("env");
+      if (env != null && env.isObject() && env.has("QITS_RELEASE_STEP")) {
+        throw TargetRefusal.badRequest(
+            TargetRefusal.ENV_KEY_NOT_ALLOWED,
+            "An IMAGE_BUILD lease runs the platform builder and may not set QITS_RELEASE_STEP");
+      }
+    }
     ObjectNode canonical = (ObjectNode) canonical(spec);
     if (text(canonical).getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
       throw TargetRefusal.badRequest("A lease's spec is larger than " + MAX_BYTES + " bytes");

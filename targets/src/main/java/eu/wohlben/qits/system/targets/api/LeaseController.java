@@ -83,7 +83,7 @@ public class LeaseController {
 
   @Schema(name = "CreateLeaseRequest")
   public record CreateLeaseRequest(
-      @Schema(description = "CI, WORKSPACE, DESK, AGENT or RELEASE; must be the caller's", required = true)
+      @Schema(description = "CI, WORKSPACE, DESK, AGENT, RELEASE or IMAGE_BUILD; must be the caller's", required = true)
           String slotType,
       @Schema(description = "The owner's own key for the work (a run id, a row id)", required = true)
           String ownerRef,
@@ -121,7 +121,13 @@ public class LeaseController {
                       + " REPOSITORY_NOT_IN_PROJECT). The runner then mounts that repository's"
                       + " objects from the node git mirror into the lease, read-only, at"
                       + " /qits-node-git/<projectId>/<name>.git/objects, when the mirror holds it")
-          RepositoryRequest repository) {}
+          RepositoryRequest repository,
+      @Schema(
+              description =
+                  "Structured build specification of an IMAGE_BUILD lease (qits-3379): {worktree,"
+                      + " context, dockerfileDir, dockerfile, target, image, push, outputDir,"
+                      + " buildArgs}. Required on IMAGE_BUILD, refused on every other type")
+          JsonNode imageBuild) {}
 
   @Schema(name = "LeaseRepository")
   public record RepositoryRequest(
@@ -161,7 +167,8 @@ public class LeaseController {
     }
     SlotType type = SlotType.parse(request.slotType());
     if (type == null) {
-      throw TargetRefusal.badRequest("A lease's slotType is CI, WORKSPACE, DESK, AGENT or RELEASE");
+      throw TargetRefusal.badRequest(
+          "A lease's slotType is CI, WORKSPACE, DESK, AGENT, RELEASE or IMAGE_BUILD");
     }
     String owner = owners.requireTenantOf(identity, type);
     Lease lease =
@@ -182,7 +189,8 @@ public class LeaseController {
                 request.repository() == null
                     ? null
                     : new Leases.Repository(
-                        request.repository().projectId(), request.repository().name())));
+                        request.repository().projectId(), request.repository().name()),
+                request.imageBuild()));
     return Response.status(Response.Status.CREATED).entity(TargetViews.view(lease)).build();
   }
 

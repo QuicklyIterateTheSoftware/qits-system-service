@@ -50,12 +50,28 @@ public class OwnerIdentity {
         : id;
   }
 
-  /** The slot type {@code application} may lease, or empty. */
-  public Optional<SlotType> tenantType(String application) {
+  /** The slot types {@code application} may lease (comma-separated in config), in config order. */
+  public java.util.Set<SlotType> tenantTypes(String application) {
     if (application == null) {
-      return Optional.empty();
+      return java.util.Set.of();
     }
-    return Optional.ofNullable(SlotType.parse(config.tenants().get(application)));
+    String raw = config.tenants().get(application);
+    if (raw == null || raw.isBlank()) {
+      return java.util.Set.of();
+    }
+    java.util.Set<SlotType> out = new java.util.LinkedHashSet<>();
+    for (String part : raw.split(",")) {
+      SlotType parsed = SlotType.parse(part);
+      if (parsed != null) {
+        out.add(parsed);
+      }
+    }
+    return java.util.Collections.unmodifiableSet(out);
+  }
+
+  /** The primary slot type {@code application} may lease, or empty. */
+  public Optional<SlotType> tenantType(String application) {
+    return tenantTypes(application).stream().findFirst();
   }
 
   /**
@@ -65,19 +81,20 @@ public class OwnerIdentity {
    */
   public String requireTenantOf(SecurityIdentity identity, SlotType type) {
     String application = application(identity);
-    SlotType allowed =
-        tenantType(application)
-            .orElseThrow(
-                () ->
-                    TargetRefusal.forbidden(
-                        TargetRefusal.NOT_A_TENANT,
-                        "Caller "
-                            + (application == null ? "(anonymous)" : application)
-                            + " leases no slot type here"));
-    if (type != null && allowed != type) {
+    java.util.Set<SlotType> allowed = tenantTypes(application);
+    if (allowed.isEmpty()) {
+      throw TargetRefusal.forbidden(
+          TargetRefusal.NOT_A_TENANT,
+          "Caller "
+              + (application == null ? "(anonymous)" : application)
+              + " leases no slot type here");
+    }
+    if (type != null && !allowed.contains(type)) {
+      String allowedNames =
+          allowed.stream().map(SlotType::name).collect(java.util.stream.Collectors.joining(", "));
       throw TargetRefusal.forbidden(
           TargetRefusal.SLOT_TYPE_NOT_YOURS,
-          application + " may lease " + allowed.name() + " slots, not " + type.name());
+          application + " may lease " + allowedNames + " slots, not " + type.name());
     }
     return application;
   }

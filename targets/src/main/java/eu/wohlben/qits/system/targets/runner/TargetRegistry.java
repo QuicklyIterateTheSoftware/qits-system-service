@@ -584,7 +584,8 @@ public class TargetRegistry implements TargetPresence {
                 lease.oomKilled(),
                 lease.resolvers(),
                 lease.resolversStale(),
-                lease.memoryLimitBytes()));
+                lease.memoryLimitBytes(),
+                lease.digest()));
       }
     }
     List<UUID> credited = List.of();

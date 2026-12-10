@@ -9,6 +9,7 @@ import eu.wohlben.qits.system.targets.control.TargetAllocation;
 import eu.wohlben.qits.systemrunner.protocol.Adopt;
 import eu.wohlben.qits.systemrunner.protocol.DesiredState;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
+import eu.wohlben.qits.systemrunner.protocol.ImageBuild;
 import eu.wohlben.qits.systemrunner.protocol.LeaseEntry;
 import eu.wohlben.qits.systemrunner.protocol.LeaseRepository;
 import eu.wohlben.qits.systemrunner.protocol.LeaseSpec;
@@ -97,7 +98,8 @@ public class TargetFrames {
               entry.generation(),
               running ? entry.memory() : null,
               entry.role(),
-              repository(entry)));
+              repository(entry),
+              running ? imageBuild(entry) : null));
     }
     return new Estate(
         leases, view.purges(), new ArrayList<>(view.warmImages()), new ArrayList<>(view.workVolumes()));
@@ -120,6 +122,56 @@ public class TargetFrames {
     } catch (IllegalArgumentException unheld) {
       return null;
     }
+  }
+
+  /**
+   * An IMAGE_BUILD lease's build specification as the protocol's {@link ImageBuild} (qits-3379).
+   */
+  static ImageBuild imageBuild(TargetAllocation.EstateEntry entry) {
+    if (entry.slotType() != eu.wohlben.qits.system.targets.entity.SlotType.IMAGE_BUILD
+        || entry.imageBuild() == null) {
+      return null;
+    }
+    try {
+      return parseImageBuild(LeaseSpecs.parse(entry.imageBuild()));
+    } catch (IllegalArgumentException unheld) {
+      return null;
+    }
+  }
+
+  /** Parses and validates a JSON {@code imageBuild} object into the runner protocol record. */
+  public static ImageBuild parseImageBuild(JsonNode node) {
+    if (node == null || !node.isObject()) {
+      throw new IllegalArgumentException("imageBuild must be a JSON object");
+    }
+    Map<String, String> buildArgs = new LinkedHashMap<>();
+    JsonNode argsNode = node.get("buildArgs");
+    if (argsNode != null && !argsNode.isNull()) {
+      if (!argsNode.isObject()) {
+        throw new IllegalArgumentException("imageBuild.buildArgs must be a JSON object of strings");
+      }
+      argsNode
+          .fields()
+          .forEachRemaining(
+              e -> {
+                if (!e.getValue().isValueNode() || e.getValue().isNull()) {
+                  throw new IllegalArgumentException(
+                      "imageBuild.buildArgs." + e.getKey() + " must be a string");
+                }
+                buildArgs.put(e.getKey(), e.getValue().asText());
+              });
+    }
+    boolean push = node.hasNonNull("push") && node.get("push").asBoolean();
+    return new ImageBuild(
+        text(node, "worktree"),
+        text(node, "context"),
+        text(node, "dockerfileDir"),
+        text(node, "dockerfile"),
+        text(node, "target"),
+        text(node, "image"),
+        push,
+        text(node, "outputDir"),
+        buildArgs);
   }
 
   /**

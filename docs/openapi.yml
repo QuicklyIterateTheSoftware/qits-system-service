@@ -157,7 +157,8 @@ components:
       properties:
         slotType:
           type: string
-          description: "CI, WORKSPACE, DESK, AGENT or RELEASE; must be the caller's"
+          description: "CI, WORKSPACE, DESK, AGENT, RELEASE or IMAGE_BUILD; must be\
+            \ the caller's"
         ownerRef:
           type: string
           description: "The owner's own key for the work (a run id, a row id)"
@@ -211,6 +212,13 @@ components:
             \ objects from the node git mirror into the lease, read-only, at /qits-node-git/<projectId>/<name>.git/objects,\
             \ when the mirror holds it"
           type: object
+        imageBuild:
+          $ref: "#/components/schemas/JsonNode"
+          description: "Structured build specification of an IMAGE_BUILD lease (qits-3379):\
+            \ {worktree, context, dockerfileDir, dockerfile, target, image, push,\
+            \ outputDir, buildArgs}. Required on IMAGE_BUILD, refused on every other\
+            \ type"
+          type: array
     CreateTargetRequest:
       type: object
       required:
@@ -565,6 +573,15 @@ components:
           type: string
           description: "The name of the repository a RELEASE lease is for, in its\
             \ own project (qits-3545); else null"
+        imageBuild:
+          $ref: "#/components/schemas/JsonNode"
+          description: Structured build specification of an IMAGE_BUILD lease (qits-3379);
+            else null
+          type: object
+        digest:
+          type: string
+          description: Image digest built or pushed by an IMAGE_BUILD lease (qits-3379);
+            else null
     LeaseExec:
       type: object
       required:
@@ -1098,6 +1115,7 @@ components:
       - DESK
       - AGENT
       - RELEASE
+      - IMAGE_BUILD
     StartExecRequest:
       type: object
       properties:
@@ -4253,4 +4271,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1210.102443
+  version: 2026.1210.183809

@@ -91,7 +91,27 @@ public class Leases {
       UUID avoidTargetId,
       boolean builds,
       Integer releaseMemory,
-      Repository repository) {
+      Repository repository,
+      JsonNode imageBuild) {
+
+    /** A lease without an imageBuild: the shape before qits-3379. */
+    public NewLease(
+        SlotType slotType,
+        String ownerRef,
+        UUID projectId,
+        String workKey,
+        int priority,
+        JsonNode spec,
+        UUID pinTargetId,
+        Map<String, String> adopt,
+        UUID avoidTargetId,
+        boolean builds,
+        Integer releaseMemory,
+        Repository repository) {
+      this(
+          slotType, ownerRef, projectId, workKey, priority, spec, pinTargetId, adopt, avoidTargetId,
+          builds, releaseMemory, repository, null);
+    }
 
     /** A lease that names no repository: the shape before qits-3545. */
     public NewLease(
@@ -228,10 +248,12 @@ public class Leases {
     }
     requireReleaseMemory(request);
     requireRepository(request);
+    JsonNode imageBuild = requireImageBuild(request);
     Map<String, String> adopt = requireAdopt(request.adopt(), request.workKey());
     ObjectNode spec =
         releaseLimit(
             LeaseSpecs.require(request.spec(), request.slotType(), config.slotImages()),
+            request.slotType(),
             request.releaseMemory());
     Lease created;
     try {
@@ -256,6 +278,8 @@ public class Leases {
                     lease.workKey = request.workKey();
                     lease.repository =
                         request.repository() == null ? null : request.repository().name();
+                    lease.imageBuild =
+                        imageBuild == null ? null : LeaseSpecs.text(LeaseSpecs.canonical(imageBuild));
                     lease.pinTargetId = request.pinTargetId();
                     lease.avoidTargetId = request.avoidTargetId();
                     // qits-2568: only CI sends image builds; on any other type the flag is dropped.
@@ -333,22 +357,39 @@ public class Leases {
    * names none.
    */
   static void requireReleaseMemory(NewLease request) {
-    if (request.slotType() != SlotType.RELEASE) {
+    if (!request.slotType().usesReleaseMemory()) {
       if (request.releaseMemory() != null) {
-        throw TargetRefusal.badRequest("Only a RELEASE lease takes releaseMemory");
+        throw TargetRefusal.badRequest("Only a RELEASE or IMAGE_BUILD lease takes releaseMemory");
       }
       return;
     }
     if (request.releaseMemory() == null || request.releaseMemory() < 0) {
       throw TargetRefusal.badRequest(
-          "A RELEASE lease needs releaseMemory: the MB it takes, or 0 for a checkout or"
-              + " dependency step");
+          "A " + request.slotType().name() + " lease needs releaseMemory: the MB it takes, or 0");
     }
     if (request.workKey() == null) {
       throw TargetRefusal.badRequest(
-          "A RELEASE lease needs a workKey: the work volume of its release request");
+          "A " + request.slotType().name() + " lease needs a workKey: the work volume of its release request");
     }
     requireReleaseWorkKey(request.workKey());
+  }
+
+  static JsonNode requireImageBuild(NewLease request) {
+    if (request.slotType() != SlotType.IMAGE_BUILD) {
+      if (request.imageBuild() != null && !request.imageBuild().isNull()) {
+        throw TargetRefusal.badRequest("Only an IMAGE_BUILD lease takes imageBuild");
+      }
+      return null;
+    }
+    if (request.imageBuild() == null || !request.imageBuild().isObject()) {
+      throw TargetRefusal.badRequest("An IMAGE_BUILD lease needs an imageBuild object");
+    }
+    try {
+      eu.wohlben.qits.system.targets.runner.TargetFrames.parseImageBuild(request.imageBuild());
+    } catch (IllegalArgumentException invalid) {
+      throw TargetRefusal.badRequest(invalid.getMessage());
+    }
+    return request.imageBuild();
   }
 
   /** The prefix of every RELEASE work key (qits-3408): {@code rel-<request>}. */
@@ -378,11 +419,16 @@ public class Leases {
    * qits.system.targets.release.checkout-memory} for one of 0 MB. Whatever the owner sent there is
    * replaced. Any other type's spec ({@code releaseMemory} null) as it is. Answers the canonical spec.
    */
-  ObjectNode releaseLimit(ObjectNode spec, Integer releaseMemory) {
+  ObjectNode releaseLimit(ObjectNode spec, SlotType type, Integer releaseMemory) {
     if (releaseMemory == null) {
       return spec;
     }
-    String memory = releaseMemory > 0 ? releaseMemory + "m" : config.release().checkoutMemory();
+    // An IMAGE_BUILD lease container runs only the lightweight buildctl client; its releaseMemory
+    // accounts for buildkitd in the release pool, while the client container gets checkout-memory.
+    String memory =
+        type == SlotType.RELEASE && releaseMemory > 0
+            ? releaseMemory + "m"
+            : config.release().checkoutMemory();
     ObjectNode limited = spec.deepCopy();
     JsonNode limits = limited.get("limits");
     ObjectNode bounds =
@@ -431,7 +477,8 @@ public class Leases {
                     case QUEUED -> {
                       lease.releaseMemory = memoryMb;
                       ObjectNode spec =
-                          releaseLimit((ObjectNode) LeaseSpecs.parse(lease.spec), memoryMb);
+                          releaseLimit(
+                              (ObjectNode) LeaseSpecs.parse(lease.spec), lease.slotType, memoryMb);
                       lease.spec = LeaseSpecs.text(spec);
                       lease.specHash = LeaseSpecs.hash(spec);
                     }
@@ -538,6 +585,7 @@ public class Leases {
     ObjectNode spec =
         releaseLimit(
             LeaseSpecs.require(given, current.slotType, config.slotImages()),
+            current.slotType,
             current.releaseMemory);
     Lease rolled =
         QuarkusTransaction.requiringNew()
@@ -1126,7 +1174,7 @@ public class Leases {
                             + " order by id",
                         LeaseState.ENDING,
                         LeaseState.RUNNING,
-                        List.of(SlotType.CI, SlotType.RELEASE),
+                        List.of(SlotType.CI, SlotType.RELEASE, SlotType.IMAGE_BUILD),
                         LeaseState.GRANTED)
                     .stream()
                     .map(lease -> new OnTarget(lease.id, lease.targetId, lease.state))
@@ -1161,7 +1209,9 @@ public class Leases {
                   switch (lease.state) {
                     case RUNNING -> {
                       // qits-3371: a release step is a run like a CI step; its volume stays.
-                      if ((lease.slotType != SlotType.CI && lease.slotType != SlotType.RELEASE)
+                      if ((lease.slotType != SlotType.CI
+                              && lease.slotType != SlotType.RELEASE
+                              && lease.slotType != SlotType.IMAGE_BUILD)
                           || lease.preparer()) {
                         return null;
                       }
@@ -1232,7 +1282,38 @@ public class Leases {
       Boolean oomKilled,
       List<String> resolvers,
       Boolean resolversStale,
-      Long memoryLimitBytes) {
+      Long memoryLimitBytes,
+      String digest) {
+
+    /** A report without a digest: the shape before qits-3379. */
+    public Held(
+        UUID leaseId,
+        String state,
+        String specHash,
+        Integer exitCode,
+        String detail,
+        Long oomKills,
+        Long oomEvents,
+        Long memoryPeakBytes,
+        Boolean oomKilled,
+        List<String> resolvers,
+        Boolean resolversStale,
+        Long memoryLimitBytes) {
+      this(
+          leaseId,
+          state,
+          specHash,
+          exitCode,
+          detail,
+          oomKills,
+          oomEvents,
+          memoryPeakBytes,
+          oomKilled,
+          resolvers,
+          resolversStale,
+          memoryLimitBytes,
+          null);
+    }
 
     /** A report without the container's memory limit: the shape before qits-3601. */
     public Held(
@@ -1487,6 +1568,9 @@ public class Leases {
             lease.state = LeaseState.EXITED;
             lease.exitCode = report.exitCode();
             lease.detail = report.detail();
+            if (report.digest() != null && !report.digest().isBlank()) {
+              lease.digest = report.digest();
+            }
             lease.endedAt = now;
             return true;
           }

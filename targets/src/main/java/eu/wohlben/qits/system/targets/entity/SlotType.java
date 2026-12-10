@@ -16,11 +16,13 @@ public enum SlotType {
   DESK,
   AGENT,
   /** A release step of qits-release: counted in MB of release memory, not in slots. */
-  RELEASE;
+  RELEASE,
+  /** A platform-owned image build of qits-release: counted in MB of release memory, not in slots. */
+  IMAGE_BUILD;
 
   /**
    * The lower-case spelling config keys and wire maps use: {@code ci}, {@code workspace}, {@code
-   * desk}, {@code agent}, {@code release}.
+   * desk}, {@code agent}, {@code release}, {@code image_build}.
    */
   public String key() {
     return name().toLowerCase(Locale.ROOT);
@@ -31,9 +33,14 @@ public enum SlotType {
     return this == WORKSPACE || this == DESK || this == AGENT;
   }
 
-  /** Whether a lease of this type takes a slot. RELEASE takes release memory instead. */
+  /** Whether a lease of this type takes a slot. RELEASE and IMAGE_BUILD take release memory instead. */
   public boolean countsSlots() {
-    return this != RELEASE;
+    return !usesReleaseMemory();
+  }
+
+  /** Whether a lease of this type draws from a target's release memory pool. */
+  public boolean usesReleaseMemory() {
+    return this == RELEASE || this == IMAGE_BUILD;
   }
 
   /** The type a wire or config value names, or null. Case-insensitive. */

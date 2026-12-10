@@ -366,11 +366,11 @@ public final class SlotAllocator {
      * long, boolean)}.
      */
     TargetSlots plus(Request request) {
-      if (request.type() != SlotType.RELEASE || request.releaseUnits() <= 0) {
+      if (!request.type().usesReleaseMemory() || request.releaseUnits() <= 0) {
         return plus(request.type(), request.chargeBytes(), request.builds());
       }
       Map<SlotType, Integer> next = new EnumMap<>(used);
-      next.merge(SlotType.RELEASE, 1, Integer::sum);
+      next.merge(request.type(), 1, Integer::sum);
       return new TargetSlots(
           id,
           name,
@@ -587,7 +587,7 @@ public final class SlotAllocator {
       List<TargetSlots> targets, List<Request> queue, SlotType type, long fallbackCharge) {
     Map<UUID, TargetSlots> state = stateOf(targets);
     place(state, queue);
-    if (type == SlotType.RELEASE) {
+    if (type.usesReleaseMemory()) {
       return grantableRelease(targets, state);
     }
     long fallback = Math.max(0, fallbackCharge);
@@ -662,7 +662,7 @@ public final class SlotAllocator {
 
   /** The unpinned rule over {@code candidates}: the most free slots, then the name; else why not. */
   private static Decision choose(Iterable<TargetSlots> candidates, Request request) {
-    if (request.type() == SlotType.RELEASE) {
+    if (request.type().usesReleaseMemory()) {
       return chooseRelease(candidates, request);
     }
     TargetSlots best = null;
@@ -808,7 +808,7 @@ public final class SlotAllocator {
 
   /** Why {@code target} would not take {@code request} now; null when it would. */
   static String refusal(TargetSlots target, Request request) {
-    if (request.type() == SlotType.RELEASE) {
+    if (request.type().usesReleaseMemory()) {
       return releaseRefusal(target, request.releaseUnits(), request.chargeBytes());
     }
     return refusal(target, request.type(), request.chargeBytes(), request.builds());
@@ -827,7 +827,7 @@ public final class SlotAllocator {
    * RELEASE lease is asked as one of 0 MB ({@link #releaseRefusal}).
    */
   static String refusal(TargetSlots target, SlotType type, long chargeBytes, boolean builds) {
-    if (type == SlotType.RELEASE) {
+    if (type.usesReleaseMemory()) {
       return releaseRefusal(target, 0, chargeBytes);
     }
     if (target.quarantined()) {

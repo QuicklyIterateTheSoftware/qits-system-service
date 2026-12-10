@@ -214,9 +214,9 @@ public class LeaseLogPageController {
       door.record(call.naming(leaseId == null ? id : null), DockerDoor.NOT_FOUND, message);
       throw TargetRefusal.notFound(TargetRefusal.NO_SUCH_LEASE, message);
     }
-    if (lease.slotType != SlotType.RELEASE) {
+    if (!lease.slotType.usesReleaseMemory()) {
       String message =
-          "Lease " + id + " is " + lease.slotType + "; only a RELEASE lease has a step log page";
+          "Lease " + id + " is " + lease.slotType + "; only a RELEASE or IMAGE_BUILD lease has a step log page";
       door.record(call, NOT_A_RELEASE_LEASE, message);
       throw TargetRefusal.conflict(TargetRefusal.NOT_A_RELEASE_LEASE, message);
     }
