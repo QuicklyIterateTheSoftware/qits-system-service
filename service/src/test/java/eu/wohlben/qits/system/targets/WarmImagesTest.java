@@ -1,5 +1,6 @@
 package eu.wohlben.qits.system.targets;
 
+import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -267,6 +268,49 @@ class WarmImagesTest {
           List.of(WORKSPACE + ":2026.1027.193351"),
           runner.awaitWarmImages(images -> images != null && !images.isEmpty()),
           "the release pushes a fresh estate naming the image");
+    }
+  }
+
+  @Test
+  void aTypeWithMaximumZeroKeepsNoImageWarm() {
+    // qits-3696: slots to spare, but a maximum of 0 means the target never runs WORKSPACE.
+    UUID target = UUID.randomUUID();
+    TargetRows.target(target, "no-workspace", 4, null, false);
+    QuarkusTransaction.requiringNew()
+        .run(() -> Target.<Target>findById(target).maxWorkspace = 0);
+    offer(release("docker", "qits/workspace", "2026.1027.193351"));
+    offer(release("docker", "qits/build-images/ci-slot", "2026.1027.1"));
+    assertEquals(List.of(CI + ":2026.1027.1"), allocation.estateOf(target).warmImages());
+  }
+
+  @Test
+  void aMaximumLoweredToZeroStopsWarmingAtOnce() throws Exception {
+    // qits-3696: the patch re-sends the estate; the next estate interval is far off in tests.
+    UUID target = UUID.randomUUID();
+    TargetRows.target(target, "lab", 0, CLIENT, true);
+    bearers.grant(BEARER, CLIENT, "qits:target-runner");
+    offer(release("docker", "qits/workspace", "2026.1027.193351"));
+    offer(release("docker", "qits/build-images/ci-slot", "2026.1027.1"));
+    try (FakeTargetRunner runner = FakeTargetRunner.dial(base, BEARER)) {
+      runner.hello(4, "qits-system-runner-dot-claude-lab");
+      runner.await(Ack.class);
+      runner.await(Quarantined.class);
+      assertEquals(
+          List.of(CI + ":2026.1027.1", WORKSPACE + ":2026.1027.193351"),
+          runner.awaitWarmImages(images -> images != null && images.size() == 2));
+
+      given()
+          .header("Authorization", ContractBearers.bearer("an-operator", "qits:admin"))
+          .contentType("application/json")
+          .body("{\"maximums\":{\"workspace\":0}}")
+          .patch("/system/api/targets/" + target)
+          .then()
+          .statusCode(200);
+
+      assertEquals(
+          List.of(CI + ":2026.1027.1"),
+          runner.awaitWarmImages(images -> images != null && images.size() == 1),
+          "the patch pushes a fresh estate without the workspace image");
     }
   }
 

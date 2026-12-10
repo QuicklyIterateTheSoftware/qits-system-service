@@ -1202,7 +1202,19 @@ public final class SlotAllocator {
    * workspace image.
    */
   public static boolean canEverRun(int total, Map<SlotType, Integer> reservations, SlotType type) {
-    return fits(total, reservations, Map.of(), type);
+    return canEverRun(total, reservations, null, type);
+  }
+
+  /**
+   * {@link #canEverRun(int, Map, SlotType)} with the target's maximums (qits-3696): a type whose
+   * maximum is 0 can never run, whatever the slots. A null map or a null value is no ceiling.
+   */
+  public static boolean canEverRun(
+      int total,
+      Map<SlotType, Integer> reservations,
+      Map<SlotType, Integer> maximums,
+      SlotType type) {
+    return fits(total, reservations, maximums, Map.of(), type);
   }
 
   /** {@code Σ r > T}: the reservations are ignored, and the {@code slots} check fails. */

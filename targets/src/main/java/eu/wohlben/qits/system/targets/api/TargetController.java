@@ -516,7 +516,9 @@ public class TargetController {
           "Target %s (%s) %s its images node mirror, set by %s",
           patched.name, targetId, patched.imageMirror ? "keeps" : "no longer keeps", by());
     }
-    if (change.reservations() != null) {
+    if (change.reservations() != null || maximums != null) {
+      // Both decide which warm images the estate names: a type that can no longer run stops
+      // warming now, not at the next estate interval (qits-3696).
       registry.estateChanged(targetId);
     }
     if (change.reservations() != null

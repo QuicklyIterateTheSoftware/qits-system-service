@@ -923,4 +923,20 @@ class TargetAllocatorTest {
       assertFalse(SlotAllocator.canEverRun(0, counts(0, 0, 0), type));
     }
   }
+
+  @Test
+  void aTypeWithMaximumZeroCanNeverRunWhateverTheSlots() {
+    // qits-3696: T=4 and no reservations, but workspace has maximum 0.
+    Map<SlotType, Integer> maximums = new EnumMap<>(SlotType.class);
+    maximums.put(SlotType.WORKSPACE, 0);
+    maximums.put(SlotType.DESK, 1);
+    assertFalse(SlotAllocator.canEverRun(4, counts(0, 0, 0), maximums, SlotType.WORKSPACE));
+    assertTrue(SlotAllocator.canEverRun(4, counts(0, 0, 0), maximums, SlotType.DESK));
+    assertTrue(SlotAllocator.canEverRun(4, counts(0, 0, 0), maximums, SlotType.CI));
+    // No maximums is no ceiling, the same as the three-argument form.
+    assertTrue(SlotAllocator.canEverRun(4, counts(0, 0, 0), null, SlotType.WORKSPACE));
+    // A maximum above 0 does not lift the other rules.
+    assertFalse(SlotAllocator.canEverRun(2, counts(2, 0, 0), maximums, SlotType.DESK));
+    assertFalse(SlotAllocator.canEverRun(0, counts(0, 0, 0), maximums, SlotType.DESK));
+  }
 }

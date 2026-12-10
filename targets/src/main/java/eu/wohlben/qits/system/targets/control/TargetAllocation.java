@@ -799,6 +799,7 @@ public class TargetAllocation {
                           : WarmImages.forTarget(
                               target.slotsTotal,
                               target.reservations(),
+                              target.maximums(),
                               WarmImages.currentInTransaction());
                   return new EstateRead(out, warm);
                 });

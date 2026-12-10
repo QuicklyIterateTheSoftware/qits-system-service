@@ -488,14 +488,14 @@ public class LoginIssues {
 
   /** Whether the target can ever run a WORKSPACE, DESK or AGENT lease: the leases a login gates. */
   static boolean runsAgents(Target target) {
-    return runs(target, SlotType.WORKSPACE, target.maxWorkspace)
-        || runs(target, SlotType.DESK, target.maxDesk)
-        || runs(target, SlotType.AGENT, target.maxAgent);
+    return runs(target, SlotType.WORKSPACE)
+        || runs(target, SlotType.DESK)
+        || runs(target, SlotType.AGENT);
   }
 
-  private static boolean runs(Target target, SlotType type, Integer maximum) {
-    return (maximum == null || maximum > 0)
-        && SlotAllocator.canEverRun(target.slotsTotal, target.reservations(), type);
+  private static boolean runs(Target target, SlotType type) {
+    return SlotAllocator.canEverRun(
+        target.slotsTotal, target.reservations(), target.maximums(), type);
   }
 
   static LoginValue login(Target target, String harness) {

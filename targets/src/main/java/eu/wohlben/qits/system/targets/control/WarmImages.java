@@ -121,14 +121,19 @@ public class WarmImages {
 
   /**
    * The warm images a target's estate carries: one per slot type it can ever run ({@link
-   * SlotAllocator#canEverRun}), in slot type order.
+   * SlotAllocator#canEverRun}, its maximum included), in slot type order. A type the target can
+   * never run, such as one with maximum 0, adds no image: a target never pulls an image it does not
+   * need (qits-3696).
    */
   public static List<String> forTarget(
-      int total, Map<SlotType, Integer> reservations, Map<SlotType, String> warm) {
+      int total,
+      Map<SlotType, Integer> reservations,
+      Map<SlotType, Integer> maximums,
+      Map<SlotType, String> warm) {
     List<String> images = new ArrayList<>();
     for (SlotType type : SlotType.values()) {
       String image = warm.get(type);
-      if (image != null && SlotAllocator.canEverRun(total, reservations, type)) {
+      if (image != null && SlotAllocator.canEverRun(total, reservations, maximums, type)) {
         images.add(image);
       }
     }
@@ -192,7 +197,7 @@ public class WarmImages {
                   for (Target target : Target.<Target>listAll()) {
                     for (SlotType type : moved) {
                       if (SlotAllocator.canEverRun(
-                          target.slotsTotal, target.reservations(), type)) {
+                          target.slotsTotal, target.reservations(), target.maximums(), type)) {
                         ids.add(target.id);
                         break;
                       }
