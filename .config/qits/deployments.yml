@@ -14,25 +14,16 @@ application: qits-system
 
 # WHAT THIS APPLICATION USED TO BE CALLED, and why it is spelled although nothing here is a database.
 #
-# A renamed application is a NEW application to the deployer, so qits-platform-system's last
-# DeploymentActive still owns /system and the `system` host in the edge's routing projection — and
-# every frame of this one is refused there as a conflict with it. Naming the predecessor makes every
-# cutover of this application first announce qits-platform-system with an empty snapshot, which
-# releases the route and the host before this application's own frame claims them. Ticket qits-1467.
-#
 # It moves no claim: the one claim a rename can move is a postgres one, and the idp:client below is
 # deliberately left alone by it.
 renamed_from: qits-platform-system
 
 # One route for this application's machine surface: the API at /system/api, the terminal WebSocket at
-# /system/api/terminals/{id} and the document at /system/q. The edge path-routes every application's
-# route prefix on EVERY host, so this one line keeps all three reachable wherever a reader is. The
-# client itself is no longer under it — it is served at / on this application's own host.
+# /system/api/terminals/{id} and the document at /system/q, all on this application's own host. The
+# client itself is not under it — it is served at / on that host.
 routes: /system
 
-# WHERE THIS APPLICATION HANGS IN THE SIDEBAR. `system` is the global group — what this shows is the
-# machine the whole platform runs on, which belongs to no project — and 4 is the position inside it,
-# after Orchestrator:3.
+# No sidebar draws navigation entries any more: the navigation left @qits/ui-components (qits-3261).
 #
 # The host is not spelled because the derived one is already right: the application name minus its
 # `qits-` prefix is `system`, which is the label this service is served on. The terminal
@@ -117,8 +108,7 @@ health_path: /system/q/health/ready
 memory: 2560m
 
 # Where the browsable API document lives: swagger-ui under this service's non-application
-# root, which sits under the primary route above. The shell's Api Docs viewer reads it off
-# /main-navigation and frames it for this repository.
+# root, which sits under the primary route above.
 api-docs: /system/q/swagger-ui
 
 # The docker socket (qits-765): the deployer adds the socket's group, read from the socket itself.
@@ -131,7 +121,6 @@ binds: /var/run/docker.sock:/var/run/docker.sock
 tls: wildcard
 # DIRECT (qits-3289): callers reach this service directly, at its own address on the private
 # network, through the WireGuard gateway or from the overlay. The edges no longer serve the name.
-# Back to the edge: remove this line and release.
 ingress: direct
 # certificate_reload: memory (qits-3258): the service starts from the deployer's files, then
 # qits-certificates-client fetches each new certificate from qits-certificates and serves it from the
