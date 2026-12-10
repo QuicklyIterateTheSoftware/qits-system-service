@@ -236,7 +236,7 @@ the gating `starts` health check holds for `healthcheck.starts.cooloff`); then t
 with `avoid_target_id` set (no work key, `LEASE_REQUEUED`) or FAILED (`Leases.failUnstarted`,
 `LEASE_GRANTED_DEADLINE`). RUNNING WORKSPACE,
 DESK and AGENT leases are left alone however long the target is away: their containers hold agent sessions
-that outlive an edge outage, and FAILED would have the returning runner remove them. An end of a GRANTED or
+that outlive a network outage, and FAILED would have the returning runner remove them. An end of a GRANTED or
 RUNNING lease whose target holds no connection is ENDED at once, never ENDING: no runner is there to
 report the container gone.
 
