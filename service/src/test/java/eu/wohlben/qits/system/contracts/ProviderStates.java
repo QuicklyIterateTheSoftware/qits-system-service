@@ -428,6 +428,14 @@ public class ProviderStates {
       "a release lease running a command";
 
   /**
+   * {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND} after an earlier command of the lease, {@code true}
+   * started with the key {@value #EARLIER_EXEC_KEY}, EXITED 0 (qits-3545): a listing by the key
+   * {@value #EXEC_KEY} answers the running command alone. Params as that state's.
+   */
+  public static final String A_RELEASE_LEASE_RUNNING_A_COMMAND_AFTER_AN_ENDED_ONE =
+      "a release lease running a command after an ended one";
+
+  /**
    * qits-release's standing release preparer on target {@code lab} (qits-3601): its spec put, its
    * lease RUNNING there, the runner connected. Params {@code authorization}, {@code targetId} and
    * {@code leaseId} (the preparer's lease).
@@ -439,6 +447,12 @@ public class ProviderStates {
 
   /** The key {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND}'s command was started with. */
   static final String EXEC_KEY = "verify-1";
+
+  /** The key of {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND_AFTER_AN_ENDED_ONE}'s ended command. */
+  static final String EARLIER_EXEC_KEY = "verify-0";
+
+  /** {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND_AFTER_AN_ENDED_ONE}'s ended command. */
+  static final String EARLIER_EXEC_ID = Freezer.frozenId(7);
 
   /** The preparer lease of {@link #A_STANDING_RELEASE_PREPARER}, as the reconcile made it. */
   static final String PREPARER_SPEC =
@@ -750,6 +764,9 @@ public class ProviderStates {
     states.put(A_HELD_RELEASE_WORK_VOLUME, () -> aTargetOfferingReleaseMemory(true));
     states.put(AN_EXITED_RELEASE_LEASE, this::anExitedReleaseLease);
     states.put(A_RELEASE_LEASE_RUNNING_A_COMMAND, this::aReleaseLeaseRunningACommand);
+    states.put(
+        A_RELEASE_LEASE_RUNNING_A_COMMAND_AFTER_AN_ENDED_ONE,
+        this::aReleaseLeaseRunningACommandAfterAnEndedOne);
     states.put(A_STANDING_RELEASE_PREPARER, this::aStandingReleasePreparer);
     states.put(A_TARGET_WITH_A_RELEASE_LEASE, this::aTargetWithAReleaseLease);
     states.put(A_TARGET_WITH_LITTLE_MEMORY, this::aTargetWithLittleMemory);
@@ -1396,6 +1413,31 @@ public class ProviderStates {
     Map<String, String> params = new TreeMap<>(setup.params());
     params.put("execId", EXEC_ID);
     return new Setup(params);
+  }
+
+  /** {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND_AFTER_AN_ENDED_ONE}. */
+  private Setup aReleaseLeaseRunningACommandAfterAnEndedOne() {
+    Setup setup = aReleaseLeaseRunningACommand();
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              eu.wohlben.qits.system.targets.entity.LeaseExec row =
+                  new eu.wohlben.qits.system.targets.entity.LeaseExec();
+              row.id = UUID.fromString(EARLIER_EXEC_ID);
+              row.leaseId = UUID.fromString(LEASE_ID);
+              row.workKey = RELEASES.workKey();
+              row.argv = "[\"true\"]";
+              row.envKeys = "[]";
+              row.secretEnv = false;
+              row.startKey = EARLIER_EXEC_KEY;
+              row.state = eu.wohlben.qits.system.targets.entity.LeaseExec.EXITED;
+              row.exitCode = 0;
+              row.createdAt = TargetRows.T0.minusSeconds(60);
+              row.startedAt = TargetRows.T0.minusSeconds(60);
+              row.endedAt = TargetRows.T0.minusSeconds(30);
+              row.persist();
+            });
+    return setup;
   }
 
   /** How the fake runner answers an exec frame in {@link #A_RELEASE_LEASE_RUNNING_A_COMMAND}. */
