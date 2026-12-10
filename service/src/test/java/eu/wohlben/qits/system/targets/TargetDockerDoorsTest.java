@@ -307,6 +307,58 @@ class TargetDockerDoorsTest {
   }
 
   @Test
+  void aDiskUsageIsTheRunnersDockerSystemDfObjectAndOneAuditRow() throws Exception {
+    try (FakeTargetRunner runner = greetedRunner()) {
+      CompletableFuture<Response> call = async(() -> operator().get(api + "/disk-usage"));
+      Docker request = runner.await(Docker.class, d -> d.op() == DockerOp.DISK_USAGE);
+      assertNull(request.name());
+      runner.dockerResult(
+          request,
+          DockerStatus.OK,
+          "{\"types\":[{\"Type\":\"Images\",\"TotalCount\":\"3\",\"Active\":\"1\","
+              + "\"Size\":\"2.1GB\",\"Reclaimable\":\"1.4GB (66%)\"},{\"Type\":\"Local Volumes\","
+              + "\"TotalCount\":\"2\",\"Active\":\"1\",\"Size\":\"48MB\",\"Reclaimable\":\"0B (0%)\"}]}");
+      call.join()
+          .then()
+          .statusCode(200)
+          .body("types.size()", equalTo(2))
+          .body("types[0].Type", equalTo("Images"))
+          .body("types[0].Reclaimable", equalTo("1.4GB (66%)"))
+          .body("types[1].Size", equalTo("48MB"));
+    }
+    TargetAudit row = onlyAuditRow();
+    assertEquals("DOCKER_DISK_USAGE", row.operation);
+    assertEquals("OK", row.outcome);
+    assertEquals(target, row.targetId);
+    assertNull(row.resource);
+  }
+
+  @Test
+  void aDiskUsageThatIsNotTheTypesObjectIsA502() throws Exception {
+    try (FakeTargetRunner runner = greetedRunner()) {
+      CompletableFuture<Response> call = async(() -> operator().get(api + "/disk-usage"));
+      Docker request = runner.await(Docker.class, d -> d.op() == DockerOp.DISK_USAGE);
+      runner.dockerResult(request, DockerStatus.OK, "[]");
+      call.join().then().statusCode(502).body("code", equalTo("DOCKER_FAILED"));
+    }
+  }
+
+  @Test
+  void anUnansweredDiskUsageIsA504AfterItsOwnWait() throws Exception {
+    try (FakeTargetRunner runner = greetedRunner()) {
+      operator()
+          .get(api + "/disk-usage")
+          .then()
+          .statusCode(504)
+          .body("code", equalTo("DOCKER_TIMEOUT"));
+      runner.await(Docker.class, d -> d.op() == DockerOp.DISK_USAGE);
+    }
+    TargetAudit row = onlyAuditRow();
+    assertEquals("DOCKER_DISK_USAGE", row.operation);
+    assertEquals("TIMEOUT", row.outcome);
+  }
+
+  @Test
   void aTargetWithNoLiveSocketIsA409AndANotConnectedRow() {
     operator()
         .get(api + "/containers")
@@ -331,6 +383,7 @@ class TargetDockerDoorsTest {
   @Test
   void onlyTheOperatorRolesReachTheDockerDoors() {
     as("dyn-agent", "qits:agent").get(api + "/containers").then().statusCode(403);
+    as("dyn-agent", "qits:agent").get(api + "/disk-usage").then().statusCode(403);
     as("qits-ci", "qits:system").get(api + "/containers").then().statusCode(403);
     as("delivery-desk", "qits:desk").get(api + "/containers").then().statusCode(403);
     as("dyn-agent", "qits:agent").get("/system/api/leases/" + UUID.randomUUID() + "/logs").then().statusCode(403);

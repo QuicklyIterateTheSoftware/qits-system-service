@@ -45,7 +45,7 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
  *
  * <p>Answers: 404 for no such target or resource, 403 {@code DOCKER_REFUSED}, 409 {@code
  * TARGET_UNAVAILABLE} ("target &lt;name&gt; is not connected"), 502 {@code DOCKER_FAILED}, 504 {@code
- * DOCKER_TIMEOUT} after 30 s (an exec: its {@code timeoutSeconds} plus 10 s).
+ * DOCKER_TIMEOUT} after 30 s (an exec: its {@code timeoutSeconds} plus 10 s; a disk usage: 135 s).
  */
 @Path("/targets/{id}/docker")
 @Produces(MediaType.APPLICATION_JSON)
@@ -215,6 +215,24 @@ public class TargetDockerController {
   @APIResponse(responseCode = "404", description = "No such target, or no such volume of its runner")
   public JsonNode inspectVolume(@PathParam("id") String id, @PathParam("name") String name) {
     return inspected(id, DockerOp.INSPECT_VOLUME, name);
+  }
+
+  // --- the disk -----------------------------------------------------------------------------------
+
+  @GET
+  @Path("/disk-usage")
+  @Operation(
+      operationId = "targetDiskUsage",
+      summary = "The target's docker disk use (docker system df): images, containers, volumes, build cache")
+  @APIResponse(
+      responseCode = "200",
+      description = "{types: [{Type, TotalCount, Active, Size, Reclaimable}]}, sizes as docker prints them")
+  @APIResponse(responseCode = "404", description = "No such target")
+  @APIResponse(responseCode = "504", description = "DOCKER_TIMEOUT: no answer within 135 s")
+  public JsonNode diskUsage(@PathParam("id") String id) {
+    DockerDoor.Call call = DockerDoor.Call.of(DockerOp.DISK_USAGE, null);
+    Target target = door.target(id, call);
+    return readable(door.run(target, call), DockerRedaction::diskUsage);
   }
 
   // --- the audit --------------------------------------------------------------------------------

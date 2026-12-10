@@ -82,4 +82,22 @@ class DockerRedactionTest {
     assertThrows(IllegalArgumentException.class, () -> DockerRedaction.inspected("QITS_TOKEN=x"));
     assertThrows(IllegalArgumentException.class, () -> DockerRedaction.listed(""));
   }
+
+  @Test
+  void aDiskUsageIsTheRunnersTypesObjectAsItCame() {
+    JsonNode usage =
+        DockerRedaction.diskUsage(
+            """
+            {"types":[{"Type":"Images","TotalCount":"3","Active":"1","Size":"2.1GB","Reclaimable":"1.4GB (66%)"}]}
+            """);
+    assertEquals("Images", usage.get("types").get(0).get("Type").asText());
+    assertEquals("1.4GB (66%)", usage.get("types").get(0).get("Reclaimable").asText());
+  }
+
+  @Test
+  void aDiskUsageOfAnotherShapeIsRefused() {
+    assertThrows(IllegalArgumentException.class, () -> DockerRedaction.diskUsage("[]"));
+    assertThrows(IllegalArgumentException.class, () -> DockerRedaction.diskUsage("{\"types\":{}}"));
+    assertThrows(IllegalArgumentException.class, () -> DockerRedaction.diskUsage("2.1GB"));
+  }
 }

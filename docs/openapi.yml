@@ -3426,6 +3426,40 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/targets/{id}/docker/disk-usage:
+    get:
+      summary: "The target's docker disk use (docker system df): images, containers,\
+        \ volumes, build cache"
+      operationId: targetDiskUsage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "{types: [{Type, TotalCount, Active, Size, Reclaimable}]},\
+            \ sizes as docker prints them"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonNode"
+        "404":
+          description: No such target
+        "504":
+          description: "DOCKER_TIMEOUT: no answer within 135 s"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Docker Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
   /system/api/targets/{id}/docker/volumes:
     get:
       summary: The target runner's own volumes (docker volume ls)
@@ -4271,4 +4305,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1210.183809
+  version: 2026.1210.224511

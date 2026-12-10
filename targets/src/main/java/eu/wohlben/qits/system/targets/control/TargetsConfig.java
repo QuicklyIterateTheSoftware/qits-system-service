@@ -161,6 +161,12 @@ public interface TargetsConfig {
 
     /** An exec waits its own {@code timeoutSeconds} plus this. */
     Duration execGrace();
+
+    /**
+     * How long a {@code DISK_USAGE} ({@code docker system df}) waits: the runner gives docker 120 s
+     * of its own for it (qits-3677), so this is that plus a grace for the frame's round trip.
+     */
+    Duration diskUsageTimeout();
   }
 
   interface Idp {

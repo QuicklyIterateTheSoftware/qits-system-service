@@ -74,6 +74,21 @@ public final class DockerRedaction {
     return node;
   }
 
+  /**
+   * A disk usage's JSON ({@code docker system df}, qits-3677): the runner's {@code {"types": [...]}}
+   * object, one row a type with its counts and docker's human sizes. Nothing in it names a secret, so
+   * nothing is masked; it is parsed only so that an answer of another shape is a failure.
+   *
+   * @throws IllegalArgumentException when it is not JSON, or not an object with a {@code types} array
+   */
+  public static JsonNode diskUsage(String json) {
+    JsonNode node = parse(json);
+    if (!(node instanceof ObjectNode object) || !(object.get("types") instanceof ArrayNode)) {
+      throw new IllegalArgumentException("not a disk usage: no types array");
+    }
+    return node;
+  }
+
   /** {@code KEY=VALUE} with a secret KEY as {@code KEY=***}; anything else unchanged. */
   static String envEntry(String entry) {
     int eq = entry == null ? -1 : entry.indexOf('=');

@@ -408,6 +408,7 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     POST   /system/api/targets/{id}/docker/containers/{name}/stop    docker stop -t 10
     DELETE /system/api/targets/{id}/docker/containers/{name}         docker rm -f
     GET    /system/api/targets/{id}/docker/volumes[/{name}]          volume ls / inspect (with Size)
+    GET    /system/api/targets/{id}/docker/disk-usage                docker system df: {types: [...]}
     GET    /system/api/targets/{id}/docker/audit?limit=100           target_audit rows, newest first
     GET    /system/api/leases/{id}/logs?tail=&since=                 a lease's own container log
     GET    /system/api/leases/{id}/log-page?cursor=|after=           leaseLogPage: a RELEASE step's log,
@@ -541,7 +542,8 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   `api/LeaseLogsController`): `qits:admin`, `qits:admin-agent` and `qits:desk-admin` only; `{id}` is
   the target's UUID or its name. Each call sends one `docker` frame (`runner/TargetDocker`) and
   waits for its `docker-result` — `qits.system.targets.docker.timeout` (PT30S), an exec its own
-  `timeoutSeconds` (default 30, at most 120) plus `docker.exec-grace` (PT10S) — on the REST worker
+  `timeoutSeconds` (default 30, at most 120) plus `docker.exec-grace` (PT10S), a disk usage
+  `docker.disk-usage-timeout` (PT135S: the runner's own 120 s for `docker system df`, qits-3677) — on the REST worker
   thread, never the socket's. The runner answers only for its own resources (name prefix and owner
   label). OK 200; NOT_FOUND 404; REFUSED 403 `DOCKER_REFUSED` (the runner's own container, a bad
   argument); FAILED 502 `DOCKER_FAILED` with docker's words; no answer 504 `DOCKER_TIMEOUT`; no live
@@ -552,6 +554,10 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   `(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE_KEY|AUTH)` (`control/DockerRedaction`);
   a log and an exec's output are redacted by the runner. `GET /leases/{id}/logs` finds the lease's
   target, lists its containers and takes the one labelled `qits.system.runner.lease=<id>`.
+  `GET .../docker/disk-usage` (qits-3677) is the runner's `DISK_USAGE`, `docker system df`: it
+  answers `{types: [{Type, TotalCount, Active, Size, Reclaimable}]}` as docker printed it (sizes in
+  docker's own human units; nothing in it names a secret), and an answer that is not such an object
+  is a 502 `DOCKER_FAILED`.
   `GET /leases/{id}/log-page?cursor=` (qits-3408, qits-3497) finds the container the same way and
   asks the runner's `LOG_PAGE` (`docker logs --timestamps --since <instant>`); it answers `{leaseId,
   text, truncated, next, cursor}`. `cursor` is the position after the page, an opaque token
@@ -680,7 +686,7 @@ the target, and the gating `dialback` check holds it for the
 cool-off; a GRANTED CI lease its runner reports FAILED, one it could not start at all, counts in the
 same streak, qits-525, so a target that cannot start CI leases is quarantined with a `start:` reason
 instead of being granted run after run to fail),
-`idp.{url,client-id,client-secret}`, `docker.timeout=PT30S`, `docker.exec-grace=PT10S`. Beside them, `qits.system.leases.ending-deadline=PT10M`, `absent-deadline=PT30M`,
+`idp.{url,client-id,client-secret}`, `docker.timeout=PT30S`, `docker.exec-grace=PT10S`, `docker.disk-usage-timeout=PT135S`. Beside them, `qits.system.leases.ending-deadline=PT10M`, `absent-deadline=PT30M`,
 `ending-grace=PT2M` and `ending-check-interval=60s` (the ENDING deadline), `granted-deadline=PT30M`
 and `granted-grace=PT5M` (the GRANTED deadline, qits-3565), and
 `qits.system.targets.healthcheck.starts.cooloff=PT30M` (the gating `starts` check).

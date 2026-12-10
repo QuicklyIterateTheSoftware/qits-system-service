@@ -334,6 +334,19 @@
             "strings": [],
             "listFilteredTo": null
           }
+        },
+        {
+          "operationId": "targetDiskUsage",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/disk-usage",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/targetDiskUsage.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
         }
       ]
     },

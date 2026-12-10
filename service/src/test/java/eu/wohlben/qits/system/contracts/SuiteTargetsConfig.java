@@ -146,6 +146,11 @@ record SuiteTargetsConfig(String idpUrl, String clientId, String secret) impleme
       public Duration execGrace() {
         return Duration.ofSeconds(10);
       }
+
+      @Override
+      public Duration diskUsageTimeout() {
+        return Duration.ofSeconds(135);
+      }
     };
   }
 
