@@ -149,7 +149,9 @@ public class TargetController {
       @Schema(
               description =
                   "The slots total the install line carries, 0..1024 and at least the reservations'"
-                      + " sum; absent is the reservations' sum. Not stored: the runner reports its total")
+                      + " sum, recorded as the target's slots setting (qits-3696): the operator's"
+                      + " ceiling, which the memory may only lower. Absent writes no setting, so the"
+                      + " memory decides, and the line carries the reservations' sum")
           Integer slots) {}
 
   @Schema(name = "PatchTargetRequest")
@@ -233,8 +235,9 @@ public class TargetController {
       @Schema(
               description =
                   "The slots total the new install line carries, 0..1024 and at least the reservations'"
-                      + " sum; absent is the effective total, or the reservations' sum when that is"
-                      + " more. Not stored: the runner reports its total")
+                      + " sum, recorded as the target's slots setting (qits-3696) as a patch's slots"
+                      + " would be. Absent leaves the setting as it is, and the line carries the"
+                      + " effective total, or the reservations' sum when that is more")
           Integer slots) {}
 
   @Schema(name = "StartTargetSignInRequest")
@@ -304,6 +307,7 @@ public class TargetController {
               request.name(),
               request.description(),
               reservations,
+              request.slots(),
               token.tokenId(),
               token.subject());
     } catch (RuntimeException refused) {
@@ -684,8 +688,15 @@ public class TargetController {
       content = @Content(schema = @Schema(implementation = TargetViews.TargetRegistrationDto.class)))
   @APIResponse(
       responseCode = "400",
-      description = "slots outside 0..1024 or below the target's reservations' sum")
+      description =
+          "slots outside 0..1024 or below the target's reservations' sum, or SLOTS_EXCEED_MEMORY:"
+              + " the target's memory can never hold its slot settings with them")
   @APIResponse(responseCode = "404", description = "No such target")
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "RESERVATIONS_EXCEED_TOTAL: the reservations' sum is above the effective total the"
+              + " slots result in")
   @APIResponse(responseCode = "502", description = "qits-idp refused the registration token")
   @APIResponse(responseCode = "503", description = "Commissioning is off, or RUNNER_PLANE_UNCONFIGURED")
   public TargetViews.TargetRegistrationDto rotateRegistrationToken(
@@ -705,6 +716,13 @@ public class TargetController {
     Targets.requireInstallSlots(slots, targets.get(targetId).reservationsSum());
     requireCommissioning();
     installScript.requireRenderable();
+    if (slots != null) {
+      // qits-3696: the named total is the target's slots setting, as a patch's slots would be, so
+      // a runner installed with slots: 0 is not sized by its memory into slots it was not meant to
+      // run. Written before the token is minted, so a refusal leaves the old token live; the patch
+      // recalculates the total and re-sends the estate when it moved.
+      targets.patch(targetId, null, null, null, null, new Targets.SlotsSetting(slots));
+    }
     TargetRunnerCommissioner.IssuedToken token = commissionRegistrationToken(targetId);
     String previous;
     try {

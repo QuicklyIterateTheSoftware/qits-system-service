@@ -81,7 +81,12 @@ public class TargetInstallScript {
     return line(target, registrationToken, defaultSlots(target));
   }
 
-  /** The same line, with {@code slots} as the runner's total. */
+  /**
+   * The same line, with {@code slots} as the runner's total. A total the operator named on the
+   * create or the rotation is also recorded as the target's slots setting (qits-3696, {@code
+   * Targets.create}, {@code Targets.patch}), so the line and the row agree: the line's figure is
+   * only the runner's {@code slots_reported}, at least 1, which the setting caps.
+   */
   public String line(Target target, String registrationToken, int slots) {
     try {
       return InstallScript.line(
@@ -96,7 +101,11 @@ public class TargetInstallScript {
     }
   }
 
-  /** The total an install line carries when the operator names none. */
+  /**
+   * The total an install line carries when the operator names none: the effective total, which a
+   * slots setting recorded by an earlier create or rotation (qits-3696) caps, or the reservations'
+   * sum when that is more.
+   */
   public static int defaultSlots(Target target) {
     return Math.max(target.slotsTotal, target.reservationsSum());
   }

@@ -266,9 +266,9 @@ public class Targets {
   public static final int SLOTS_MAX = 1024;
 
   /**
-   * 400 unless {@code slots} — the total an install line carries, never stored — is absent, or
-   * within 0..{@value #SLOTS_MAX} and at least {@code reservationsSum}. Asked before anything is
-   * commissioned.
+   * 400 unless {@code slots} — the total an install line carries, and the slots setting the create
+   * or the rotation records (qits-3696) — is absent, or within 0..{@value #SLOTS_MAX} and at least
+   * {@code reservationsSum}. Asked before anything is commissioned.
    */
   public static void requireInstallSlots(Integer slots, int reservationsSum) {
     if (slots == null) {
@@ -310,6 +310,7 @@ public class Targets {
     }
   }
 
+  /** {@link #create(UUID, String, String, Reservations, Integer, String, String)} naming no slots. */
   public Target create(
       UUID id,
       String name,
@@ -317,7 +318,28 @@ public class Targets {
       Reservations reservations,
       String registrationTokenId,
       String registrationTokenSubject) {
+    return create(
+        id, name, description, reservations, null, registrationTokenId, registrationTokenSubject);
+  }
+
+  /**
+   * Writes a new target's row. {@code slots}, the total the create's install line carries, is
+   * recorded as its slots setting (qits-2940's operator ceiling) when the operator named one, and
+   * the effective total is calculated from it in the same transaction (qits-3696): a target
+   * installed with {@code slots: 0} for release leases only is never sized by its memory into slots
+   * it was not meant to run, nor warms their images. Null — the create named none — writes no
+   * setting, so the memory decides. The caller has judged it ({@link #requireInstallSlots}).
+   */
+  public Target create(
+      UUID id,
+      String name,
+      String description,
+      Reservations reservations,
+      Integer slots,
+      String registrationTokenId,
+      String registrationTokenSubject) {
     Reservations given = reservations == null ? Reservations.NONE : reservations;
+    long globalReserve = TargetAllocation.nodeMemoryReserve(config);
     try {
       return QuarkusTransaction.requiringNew()
           .call(
@@ -338,6 +360,8 @@ public class Targets {
                 target.quarantinedAt = now;
                 target.quarantineReason = AWAITING_FIRST_HEALTH_CHECK;
                 target.createdAt = now;
+                target.slotsSetting = slots;
+                recalculateInTransaction(target, globalReserve);
                 target.persistAndFlush();
                 return target;
               });

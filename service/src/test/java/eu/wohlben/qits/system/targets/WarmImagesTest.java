@@ -13,13 +13,16 @@ import eu.wohlben.qits.runner.protocol.Quarantined;
 import eu.wohlben.qits.runner.protocol.Reinstated;
 import eu.wohlben.qits.system.targets.control.TargetAllocation;
 import eu.wohlben.qits.system.targets.control.WarmImages;
+import eu.wohlben.qits.system.targets.entity.LeaseState;
 import eu.wohlben.qits.system.targets.entity.SlotType;
 import eu.wohlben.qits.system.targets.entity.Target;
 import eu.wohlben.qits.system.targets.entity.WarmImage;
 import eu.wohlben.qits.system.targets.events.SoftwareReleaseListener;
 import eu.wohlben.qits.system.targets.runner.TargetFrames;
+import eu.wohlben.qits.system.targets.runner.TargetRegistry;
 import eu.wohlben.qits.systemrunner.protocol.Estate;
 import eu.wohlben.qits.systemrunner.protocol.HealthCheck;
+import eu.wohlben.qits.systemrunner.protocol.NodeMemory;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -67,6 +70,10 @@ class WarmImagesTest {
   @Inject TargetAllocation allocation;
 
   @Inject TargetFrames frames;
+
+  @Inject TargetRegistry registry;
+
+  private static final long GIB = 1024L * 1024 * 1024;
 
   @BeforeEach
   void standUp() {
@@ -311,6 +318,127 @@ class WarmImagesTest {
           List.of(CI + ":2026.1027.1"),
           runner.awaitWarmImages(images -> images != null && images.size() == 1),
           "the patch pushes a fresh estate without the workspace image");
+    }
+  }
+
+  /** A warm image held for every slot type, as their releases leave them. */
+  private void holdAWarmImagePerType() {
+    offer(release("docker", "qits/workspace", "2026.1027.193351"));
+    offer(release("docker", "qits/build-images/ci-slot", "2026.1027.1"));
+    offer(release("docker", "qits/project-agent", "2026.1027.2"));
+    offer(release("docker", "qits/agent", "2026.1027.3"));
+  }
+
+  /** The prices the estate knows: a 6g CI lease and a 4g workspace lease granted elsewhere. */
+  private static void priceTheTypesElsewhere() {
+    UUID elsewhere = UUID.randomUUID();
+    TargetRows.target(elsewhere, "elsewhere", 4, null, false);
+    UUID ci = UUID.randomUUID();
+    TargetRows.lease(ci, SlotType.CI, "qits-ci", "run-1", LeaseState.ENDED, elsewhere);
+    TargetRows.memoryLimit(ci, "6g");
+    UUID workspace = UUID.randomUUID();
+    TargetRows.lease(
+        workspace, SlotType.WORKSPACE, "qits-workspaces", "ws-1", LeaseState.ENDED, elsewhere);
+    TargetRows.memoryLimit(workspace, "4g");
+  }
+
+  /**
+   * qits-3696: a target installed for release leases only, {@code slots: 0}, records 0 as its
+   * slots setting. Its runner reports 1 (the install line never carries less) and 16 GiB that would
+   * hold several leases, yet its total stays 0 and no estate names a slot image to pull.
+   */
+  @Test
+  void aTargetCreatedWithZeroSlotsWarmsNoImageWhateverItsMemory() throws Exception {
+    IdpStub.reset();
+    priceTheTypesElsewhere();
+    holdAWarmImagePerType();
+    String created =
+        given()
+            .header("Authorization", ContractBearers.bearer("an-operator", "qits:admin"))
+            .contentType("application/json")
+            .body("{\"name\":\"release-box\",\"slots\":0}")
+            .post("/system/api/targets")
+            .then()
+            .statusCode(201)
+            .body("target.slotsTotal", org.hamcrest.Matchers.equalTo(0))
+            .body("target.slots.setting", org.hamcrest.Matchers.equalTo(0))
+            .extract()
+            .path("target.id");
+    UUID target = UUID.fromString(created);
+    // Registered as CLIENT, as its runner's registration would leave it.
+    QuarkusTransaction.requiringNew()
+        .run(
+            () -> {
+              Target row = Target.findById(target);
+              row.clientId = CLIENT;
+              row.registeredAt = TargetRows.T0;
+              row.registrationTokenId = null;
+            });
+    bearers.grant(BEARER, CLIENT, "qits:target-runner");
+    try (FakeTargetRunner runner = FakeTargetRunner.dial(base, BEARER)) {
+      runner.hello(1, "qits-system-runner-dot-claude-release-box");
+      runner.await(Ack.class);
+      runner.await(Quarantined.class);
+      assertEquals(
+          List.of(), runner.awaitWarmImages(images -> true), "the hello's 1 warms nothing");
+
+      runner.inventory(List.of(), List.of(), new NodeMemory(null, null, null, 16 * GIB, null));
+      long deadline = System.currentTimeMillis() + FakeTargetRunner.TIMEOUT.toMillis();
+      while (TargetRows.reloadTarget(target).slotsByMemory == null
+          && System.currentTimeMillis() < deadline) {
+        Thread.sleep(50);
+      }
+      Target row = TargetRows.reloadTarget(target);
+      assertTrue(row.slotsByMemory != null && row.slotsByMemory > 1, "the memory holds several");
+      assertEquals(Integer.valueOf(0), row.slotsSetting);
+      assertEquals(0, row.slotsTotal);
+      assertEquals(Target.SlotsSource.SETTING, row.slotsSource());
+      assertEquals(List.of(), allocation.estateOf(target).warmImages());
+
+      registry.estateChanged(target);
+      assertEquals(
+          List.of(),
+          runner.awaitWarmImages(images -> true),
+          "an estate sent after the memory report names no image either");
+    }
+  }
+
+  /**
+   * qits-3696: a rotation naming {@code slots: 0} on a live target records the setting, and the
+   * moved total re-sends an estate that warms nothing.
+   */
+  @Test
+  void aRotationWithZeroSlotsStopsWarmingAtOnce() throws Exception {
+    IdpStub.reset();
+    UUID target = UUID.randomUUID();
+    TargetRows.target(target, "lab", 0, CLIENT, true);
+    bearers.grant(BEARER, CLIENT, "qits:target-runner");
+    offer(release("docker", "qits/workspace", "2026.1027.193351"));
+    offer(release("docker", "qits/build-images/ci-slot", "2026.1027.1"));
+    try (FakeTargetRunner runner = FakeTargetRunner.dial(base, BEARER)) {
+      runner.hello(4, "qits-system-runner-dot-claude-lab");
+      runner.await(Ack.class);
+      runner.await(Quarantined.class);
+      assertEquals(
+          List.of(CI + ":2026.1027.1", WORKSPACE + ":2026.1027.193351"),
+          runner.awaitWarmImages(images -> images != null && images.size() == 2));
+
+      given()
+          .header("Authorization", ContractBearers.bearer("an-operator", "qits:admin"))
+          .contentType("application/json")
+          .body("{\"slots\":0}")
+          .post("/system/api/targets/" + target + "/registration-token")
+          .then()
+          .statusCode(200)
+          .body("target.slotsTotal", org.hamcrest.Matchers.equalTo(0))
+          .body("target.slots.setting", org.hamcrest.Matchers.equalTo(0))
+          .body("target.slots.source", org.hamcrest.Matchers.equalTo("SETTING"));
+
+      assertEquals(Integer.valueOf(0), TargetRows.reloadTarget(target).slotsSetting);
+      assertEquals(
+          List.of(),
+          runner.awaitWarmImages(images -> images != null && images.isEmpty()),
+          "the rotation re-sends an estate without any image");
     }
   }
 

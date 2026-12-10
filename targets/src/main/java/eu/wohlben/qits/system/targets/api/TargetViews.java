@@ -148,7 +148,8 @@ public class TargetViews {
   public record Slots(
       @Schema(
               description =
-                  "The operator's ceiling on the total (PATCH slots), 0..1024; null is none")
+                  "The operator's ceiling on the total (PATCH slots, or the slots a create or a"
+                      + " registration token rotation named), 0..1024; null is none")
           Integer setting,
       @Schema(
               description =
