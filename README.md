@@ -5,11 +5,10 @@ either. It exists so that looking at the host stops meaning `ssh`.
 
 One PLATFORM service — one instance per machine, not one per environment — serving its own Angular
 client at `/` on its own host, `system.<env>.<domain>`, with its API at `/system/api` and its health
-at `/system/q/health/ready`. The machine surface keeps its segment and is path-routed on every host,
-so the client's same-origin calls and its terminal socket dial are unchanged by the move.
+at `/system/q/health/ready`. The machine surface keeps its `/system` segment, so the client's same-origin calls and its terminal socket dial are unchanged by the move.
 
-Only the private edge serves it (`exposure: private`, qits-2742): callers reach it through the
-tunnel or the qits-private overlay. A new target that has no tunnel yet runs its install line as in
+It is private (`exposure: private`, qits-2742): callers reach it through the WireGuard gateway
+(qits-gateway) or the qits-private overlay. A new target that has no tunnel yet runs its install line as in
 [Installing a target without a tunnel](#installing-a-target-without-a-tunnel).
 
 ## What it does
@@ -60,7 +59,7 @@ extras block for this app:
 Both halves of the first grant are needed: the image runs as uid 1001 and the socket is
 `root:docker 0660`, so without the group the CLI is present and every call is a permission denial.
 The config volume is where the CLI writes and where the registry + mirror credential lives — the
-edge grants no anonymous reads, so the glances pull needs one.
+registry and the mirror grant no anonymous reads, so the glances pull needs one.
 
 **The credential is moving to this service's own idp client (qits-879).** `idp:client` in
 `.config/qits/deployments.yml` has qits-deployments provision `dev-qits-system` and inject
@@ -505,7 +504,7 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   every ENDING lease of any type ENDED, `ended_at` the sweep's
   instant, `detail = "target <name> offline since <instant>"`, announced, and audited as
   `LEASE_ABANDONED` by `qits-system`. The deadline is long because the runner's socket crosses the
-  edge, which an outage can cut while the node runs on (2026-11-12: 85 minutes). RUNNING WORKSPACE,
+  network between node and platform, which an outage can cut while the node runs on (2026-11-12: 85 minutes). RUNNING WORKSPACE,
   DESK and AGENT leases are left alone: their agent sessions survive an outage of any length today, and a
   FAILED lease's container is removed by the runner that comes back. A GRANTED lease without a work
   key never gets this far — the requeue above takes it after the reconnect grace.
@@ -601,7 +600,7 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
 
 ### Installing a target without a tunnel
 
-This service is private (qits-2742): only the private edge serves `system.qits.<domain>`, and public
+This service is private (qits-2742): it serves `system.qits.<domain>` itself, and public
 DNS points that name at the tunnel address 100.96.0.1. A new machine has no tunnel yet, so
 `install.sh`, the network join and the registration cannot reach the platform. Until onboarding
 (qits-2749) exists, the machine joins by hand over SSH to the platform server. It needs two
@@ -682,14 +681,15 @@ and `granted-grace=PT5M` (the GRANTED deadline, qits-3565), and
 
 ## Direct ingress (qits-3260)
 
-`system.qits.<domain>` is served by the private edge today. With `qits-ingress-core` the service
-takes its callers itself, so the edge can leave. Two switches, one release each:
+`system.qits.<domain>` was served by the private edge until qits-3261. With `qits-ingress-core` the
+service takes its callers itself: `tls: wildcard` and `ingress: direct` are both set. How the two
+switches behave:
 
 | `deployments.yml` | What happens |
 | --- | --- |
-| no `tls` key | Plain HTTP on 8080 behind the edge, no gate. |
-| `tls: wildcard` (now) | The deployer hands over the platform certificate. At run time the library turns on TLS on 443 (`certificate_reload: restart`), the gate on 8080 and 443, CORS, 421 for a TLS request to another name, and a 5 s shutdown delay. The edge still owns the name and proxies to 8080 with a bearer, which the gate accepts. |
-| `tls: wildcard` and `ingress: direct` | The cutover: qits-dns points the name at the service. Nothing changes inside it. |
+| no `tls` key | Plain HTTP on 8080, no gate. It worked only behind an edge. With the edges retired, it is no longer an option. |
+| `tls: wildcard` alone | The deployer hands over the platform certificate. At run time the library turns on TLS on 443 (`certificate_reload: restart`), the gate on 8080 and 443, CORS, 421 for a TLS request to another name, and a 5 s shutdown delay. This was the step while an edge still owned the name; now `ingress: direct` is the only mode. |
+| `tls: wildcard` and `ingress: direct` (now) | The cutover: qits-dns points the name at the service. Nothing changes inside it. |
 
 **The gate** accepts a `qits-platform` JWT, a `qits_tok_` (as a bearer or a Basic password,
 introspected at idp with this service's own idp client), `Basic oauth2:<JWT>` and a Basic client id
@@ -699,13 +699,12 @@ before. Without a credential only `/system/q/health/*` answers, and the paths be
 caller holds a `qits:system` JWT.
 
 **No anonymous path; session paths for swagger-ui.** `/system/q/swagger-ui` and `/system/q/openapi` open
-with the `qits-session` cookie alone, as the edge let them.
+with the `qits-session` cookie alone, as the retired edge let them.
 
 **The terminal's WebSocket bearer.** A browser offers its bearer as the subprotocols `qits.bearer,
-<JWT>`. The edge moves it into `Authorization` and answers the marker itself. Directly, the gate
-does the move and leaves `qits.bearer` for the endpoint to select, so
-`quarkus.websockets-next.server.supported-subprotocols=qits.bearer` is set. Behind the edge the marker
-never arrives, so the line changes nothing there.
+<JWT>`. The gate moves it into `Authorization` and leaves `qits.bearer` for the endpoint to select,
+so `quarkus.websockets-next.server.supported-subprotocols=qits.bearer` is set. (The retired edge did
+the move itself and answered the marker.)
 
 **What the native image resolves.** A native image reads `application.properties` (and
 `META-INF/microprofile-config.properties`) at ordinal 0; the JVM build at 250. A line there for one
@@ -718,7 +717,7 @@ code sends:
 | Caller | Credential | What the test does |
 | --- | --- | --- |
 | Every execution target's runner (`/system/targets/socket`) | a WebSocket with its target-runner JWT in `Authorization` | the handshake passes (101); without a credential it is 401 |
-| The landing page's terminal (`/system/api/terminals/{id}`) | behind the edge: `Authorization` (the edge moved the bearer); directly: the subprotocols `qits.bearer, <JWT>` | both handshakes pass, the direct one selects `qits.bearer`; a `qits:system` JWT still gets the role check's 403 |
+| The landing page's terminal (`/system/api/terminals/{id}`) | `Authorization`, as the retired edge sent it; the subprotocols `qits.bearer, <JWT>`, as a browser sends it | both handshakes pass, the subprotocol one selects `qits.bearer`; a `qits:system` JWT still gets the role check's 403 |
 | qits-ci, qits-projects, qits-workspaces, qits-bootstrap (wire alias) | their client-credentials JWT (`qits:system`) | targets and leases reach their routes |
 | A node's install line (`GET /targets/install.sh`) | the target's registration `qits_tok_` | 200 |
 | The landing app | a person's JWT, from the landing origin | CORS preflight and the target list |
