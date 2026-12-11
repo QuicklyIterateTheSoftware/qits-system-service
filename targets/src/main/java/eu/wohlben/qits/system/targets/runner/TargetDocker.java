@@ -28,8 +28,8 @@ import org.jboss.logging.Logger;
  *
  * <p>The wait is {@code qits.system.targets.docker.timeout} (30 s), and for an {@link DockerOp#EXEC}
  * its own {@code timeoutSeconds} (the runner's default 30 when absent) plus {@code exec-grace}; a
- * {@link DockerOp#DISK_USAGE} waits {@code disk-usage-timeout} (135 s), since the runner gives {@code
- * docker system df} 120 s of its own.
+ * {@link DockerOp#DISK_USAGE} or {@link DockerOp#VOLUME_SIZES} waits {@code disk-usage-timeout} (135
+ * s), since the runner gives {@code docker system df} 120 s of its own.
  */
 @ApplicationScoped
 public class TargetDocker {
@@ -100,7 +100,7 @@ public class TargetDocker {
   }
 
   Duration wait(Docker request) {
-    if (request.op() == DockerOp.DISK_USAGE) {
+    if (request.op() == DockerOp.DISK_USAGE || request.op() == DockerOp.VOLUME_SIZES) {
       return config.docker().diskUsageTimeout();
     }
     if (request.op() != DockerOp.EXEC) {

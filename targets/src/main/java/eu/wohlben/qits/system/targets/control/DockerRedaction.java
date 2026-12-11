@@ -89,6 +89,18 @@ public final class DockerRedaction {
     return node;
   }
 
+  /**
+   * A {@code VOLUME_SIZES} answer, {@code {volumes: [...], truncated?}}: names, owners and sizes
+   * carry no secret, so it passes through once it is that object.
+   */
+  public static JsonNode volumeSizes(String json) {
+    JsonNode node = parse(json);
+    if (!(node instanceof ObjectNode object) || !(object.get("volumes") instanceof ArrayNode)) {
+      throw new IllegalArgumentException("not volume sizes: no volumes array");
+    }
+    return node;
+  }
+
   /** {@code KEY=VALUE} with a secret KEY as {@code KEY=***}; anything else unchanged. */
   static String envEntry(String entry) {
     int eq = entry == null ? -1 : entry.indexOf('=');

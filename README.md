@@ -409,6 +409,7 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
     DELETE /system/api/targets/{id}/docker/containers/{name}         docker rm -f
     GET    /system/api/targets/{id}/docker/volumes[/{name}]          volume ls / inspect (with Size)
     GET    /system/api/targets/{id}/docker/disk-usage                docker system df: {types: [...]}
+    GET    /system/api/targets/{id}/docker/volume-sizes              own volumes' sizes: {volumes: [...]}
     GET    /system/api/targets/{id}/docker/audit?limit=100           target_audit rows, newest first
     GET    /system/api/leases/{id}/logs?tail=&since=                 a lease's own container log
     GET    /system/api/leases/{id}/log-page?cursor=|after=           leaseLogPage: a RELEASE step's log,
@@ -542,7 +543,7 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   `api/LeaseLogsController`): `qits:admin`, `qits:admin-agent` and `qits:desk-admin` only; `{id}` is
   the target's UUID or its name. Each call sends one `docker` frame (`runner/TargetDocker`) and
   waits for its `docker-result` — `qits.system.targets.docker.timeout` (PT30S), an exec its own
-  `timeoutSeconds` (default 30, at most 120) plus `docker.exec-grace` (PT10S), a disk usage
+  `timeoutSeconds` (default 30, at most 120) plus `docker.exec-grace` (PT10S), a disk usage or volume sizes
   `docker.disk-usage-timeout` (PT135S: the runner's own 120 s for `docker system df`, qits-3677) — on the REST worker
   thread, never the socket's. The runner answers only for its own resources (name prefix and owner
   label). OK 200; NOT_FOUND 404; REFUSED 403 `DOCKER_REFUSED` (the runner's own container, a bad
@@ -557,7 +558,12 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   `GET .../docker/disk-usage` (qits-3677) is the runner's `DISK_USAGE`, `docker system df`: it
   answers `{types: [{Type, TotalCount, Active, Size, Reclaimable}]}` as docker printed it (sizes in
   docker's own human units; nothing in it names a secret), and an answer that is not such an object
-  is a 502 `DOCKER_FAILED`.
+  is a 502 `DOCKER_FAILED`. `GET .../docker/volume-sizes` (qits-3677) is the runner's `VOLUME_SIZES`
+  for its own volumes only: `{volumes: [{name, ownedBy, sizeBytes, links}], truncated?}`, with
+  `sizeBytes`/`links` null where docker did not measure (never 0). It waits the same PT135S, since
+  docker walks the volumes for up to 120 s — the reason it is its own door and not a flag on the fast
+  `GET .../volumes` listing. Another shape is a 502 `DOCKER_FAILED`; a runner older than
+  2026.1211.111608 drops the unknown op, so it answers 504 `DOCKER_TIMEOUT`.
   `GET /leases/{id}/log-page?cursor=` (qits-3408, qits-3497) finds the container the same way and
   asks the runner's `LOG_PAGE` (`docker logs --timestamps --since <instant>`); it answers `{leaseId,
   text, truncated, next, cursor}`. `cursor` is the position after the page, an opaque token

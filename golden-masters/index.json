@@ -347,6 +347,19 @@
             "strings": [],
             "listFilteredTo": null
           }
+        },
+        {
+          "operationId": "targetVolumeSizes",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/volume-sizes",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/targetVolumeSizes.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
         }
       ]
     },

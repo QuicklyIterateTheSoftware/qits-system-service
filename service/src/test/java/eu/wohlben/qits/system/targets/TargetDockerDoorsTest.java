@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -359,6 +360,74 @@ class TargetDockerDoorsTest {
   }
 
   @Test
+  void volumeSizesAreTheRunnersVolumesObjectAndOneAuditRow() throws Exception {
+    try (FakeTargetRunner runner = greetedRunner()) {
+      CompletableFuture<Response> call = async(() -> operator().get(api + "/volume-sizes"));
+      Docker request = runner.await(Docker.class, d -> d.op() == DockerOp.VOLUME_SIZES);
+      assertNull(request.name());
+      runner.dockerResult(
+          request,
+          DockerStatus.OK,
+          "{\"volumes\":[{\"name\":\"qits-system-runner-work-a\",\"ownedBy\":\"label\","
+              + "\"sizeBytes\":1500000000,\"links\":1},{\"name\":\"qits-mirror\","
+              + "\"ownedBy\":\"mirror\",\"sizeBytes\":null,\"links\":null}]}");
+      call.join()
+          .then()
+          .statusCode(200)
+          .body("volumes.size()", equalTo(2))
+          .body("volumes[0].name", equalTo("qits-system-runner-work-a"))
+          .body("volumes[0].sizeBytes", equalTo(1500000000))
+          .body("volumes[0].links", equalTo(1))
+          .body("volumes[1].ownedBy", equalTo("mirror"))
+          .body("volumes[1].sizeBytes", nullValue());
+    }
+    TargetAudit row = onlyAuditRow();
+    assertEquals("DOCKER_VOLUME_SIZES", row.operation);
+    assertEquals("OK", row.outcome);
+    assertEquals(target, row.targetId);
+    assertNull(row.resource);
+  }
+
+  @Test
+  void volumeSizesThatAreNotTheVolumesObjectAreA502() throws Exception {
+    try (FakeTargetRunner runner = greetedRunner()) {
+      CompletableFuture<Response> call = async(() -> operator().get(api + "/volume-sizes"));
+      Docker request = runner.await(Docker.class, d -> d.op() == DockerOp.VOLUME_SIZES);
+      runner.dockerResult(request, DockerStatus.OK, "[]");
+      call.join().then().statusCode(502).body("code", equalTo("DOCKER_FAILED"));
+    }
+  }
+
+  @Test
+  void aRunnerRefusingVolumeSizesIsA403DockerRefused() throws Exception {
+    try (FakeTargetRunner runner = greetedRunner()) {
+      CompletableFuture<Response> call = async(() -> operator().get(api + "/volume-sizes"));
+      Docker request = runner.await(Docker.class, d -> d.op() == DockerOp.VOLUME_SIZES);
+      runner.dockerResult(request, DockerStatus.REFUSED, "volume sizes refused");
+      call.join().then().statusCode(403).body("code", equalTo("DOCKER_REFUSED"));
+    }
+    TargetAudit row = onlyAuditRow();
+    assertEquals("DOCKER_VOLUME_SIZES", row.operation);
+    assertEquals("REFUSED", row.outcome);
+  }
+
+  /** Also what a runner older than VOLUME_SIZES answers: its codec drops the unknown op unanswered. */
+  @Test
+  void unansweredVolumeSizesAreA504AfterTheirOwnWait() throws Exception {
+    try (FakeTargetRunner runner = greetedRunner()) {
+      operator()
+          .get(api + "/volume-sizes")
+          .then()
+          .statusCode(504)
+          .body("code", equalTo("DOCKER_TIMEOUT"));
+      runner.await(Docker.class, d -> d.op() == DockerOp.VOLUME_SIZES);
+    }
+    TargetAudit row = onlyAuditRow();
+    assertEquals("DOCKER_VOLUME_SIZES", row.operation);
+    assertEquals("TIMEOUT", row.outcome);
+  }
+
+  @Test
   void aTargetWithNoLiveSocketIsA409AndANotConnectedRow() {
     operator()
         .get(api + "/containers")
@@ -384,6 +453,7 @@ class TargetDockerDoorsTest {
   void onlyTheOperatorRolesReachTheDockerDoors() {
     as("dyn-agent", "qits:agent").get(api + "/containers").then().statusCode(403);
     as("dyn-agent", "qits:agent").get(api + "/disk-usage").then().statusCode(403);
+    as("dyn-agent", "qits:agent").get(api + "/volume-sizes").then().statusCode(403);
     as("qits-ci", "qits:system").get(api + "/containers").then().statusCode(403);
     as("delivery-desk", "qits:desk").get(api + "/containers").then().statusCode(403);
     as("dyn-agent", "qits:agent").get("/system/api/leases/" + UUID.randomUUID() + "/logs").then().statusCode(403);

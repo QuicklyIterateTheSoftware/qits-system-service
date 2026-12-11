@@ -100,4 +100,22 @@ class DockerRedactionTest {
     assertThrows(IllegalArgumentException.class, () -> DockerRedaction.diskUsage("{\"types\":{}}"));
     assertThrows(IllegalArgumentException.class, () -> DockerRedaction.diskUsage("2.1GB"));
   }
+
+  @Test
+  void volumeSizesAreTheRunnersVolumesObjectAsItCame() {
+    JsonNode sizes =
+        DockerRedaction.volumeSizes(
+            """
+            {"volumes":[{"name":"qits-system-runner-work-a","ownedBy":"label","sizeBytes":48000000,"links":1},{"name":"qits-system-runner-work-b","ownedBy":"mount","sizeBytes":null,"links":null}]}
+            """);
+    assertEquals(48000000L, sizes.get("volumes").get(0).get("sizeBytes").asLong());
+    assertTrue(sizes.get("volumes").get(1).get("sizeBytes").isNull());
+  }
+
+  @Test
+  void volumeSizesOfAnotherShapeAreRefused() {
+    assertThrows(IllegalArgumentException.class, () -> DockerRedaction.volumeSizes("[]"));
+    assertThrows(IllegalArgumentException.class, () -> DockerRedaction.volumeSizes("{\"types\":[]}"));
+    assertThrows(IllegalArgumentException.class, () -> DockerRedaction.volumeSizes("48MB"));
+  }
 }

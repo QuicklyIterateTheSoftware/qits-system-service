@@ -3460,6 +3460,40 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/targets/{id}/docker/volume-sizes:
+    get:
+      summary: "The sizes of the runner's own volumes, as docker measures them (docker\
+        \ system df -v)"
+      operationId: targetVolumeSizes
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "{volumes: [{name, ownedBy, sizeBytes, links}], truncated?};\
+            \ sizeBytes and links null where docker did not measure"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonNode"
+        "404":
+          description: No such target
+        "504":
+          description: "DOCKER_TIMEOUT: no answer within 135 s"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Docker Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
   /system/api/targets/{id}/docker/volumes:
     get:
       summary: The target runner's own volumes (docker volume ls)

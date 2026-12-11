@@ -45,7 +45,7 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
  *
  * <p>Answers: 404 for no such target or resource, 403 {@code DOCKER_REFUSED}, 409 {@code
  * TARGET_UNAVAILABLE} ("target &lt;name&gt; is not connected"), 502 {@code DOCKER_FAILED}, 504 {@code
- * DOCKER_TIMEOUT} after 30 s (an exec: its {@code timeoutSeconds} plus 10 s; a disk usage: 135 s).
+ * DOCKER_TIMEOUT} after 30 s (an exec: its {@code timeoutSeconds} plus 10 s; a disk usage or volume sizes: 135 s).
  */
 @Path("/targets/{id}/docker")
 @Produces(MediaType.APPLICATION_JSON)
@@ -233,6 +233,25 @@ public class TargetDockerController {
     DockerDoor.Call call = DockerDoor.Call.of(DockerOp.DISK_USAGE, null);
     Target target = door.target(id, call);
     return readable(door.run(target, call), DockerRedaction::diskUsage);
+  }
+
+  @GET
+  @Path("/volume-sizes")
+  @Operation(
+      operationId = "targetVolumeSizes",
+      summary =
+          "The sizes of the runner's own volumes, as docker measures them (docker system df -v)")
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "{volumes: [{name, ownedBy, sizeBytes, links}], truncated?}; sizeBytes and links null"
+              + " where docker did not measure")
+  @APIResponse(responseCode = "404", description = "No such target")
+  @APIResponse(responseCode = "504", description = "DOCKER_TIMEOUT: no answer within 135 s")
+  public JsonNode volumeSizes(@PathParam("id") String id) {
+    DockerDoor.Call call = DockerDoor.Call.of(DockerOp.VOLUME_SIZES, null);
+    Target target = door.target(id, call);
+    return readable(door.run(target, call), DockerRedaction::volumeSizes);
   }
 
   // --- the audit --------------------------------------------------------------------------------

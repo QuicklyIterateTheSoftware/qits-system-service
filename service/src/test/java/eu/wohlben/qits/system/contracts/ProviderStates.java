@@ -1872,7 +1872,7 @@ public class ProviderStates {
               : notFound(request, "volume", name);
       // qits-3372's paged log read, which GET /leases/{id}/log-page asks for (qits-3408).
       case LOG_PAGE -> container ? ok(request, STEP_LOG) : notFound(request, "container", name);
-      // qits-3677's `docker system df`, one row per type; no door asks for it yet.
+      // qits-3677's `docker system df`, one row per type, GET .../docker/disk-usage.
       case DISK_USAGE ->
           ok(
               request,
@@ -1882,6 +1882,12 @@ public class ProviderStates {
                   + "{\"Type\":\"Local Volumes\",\"TotalCount\":\"1\",\"Active\":\"1\","
                   + "\"Size\":\"48MB\",\"Reclaimable\":\"0B (0%)\"},{\"Type\":\"Build Cache\","
                   + "\"TotalCount\":\"0\",\"Active\":\"0\",\"Size\":\"0B\",\"Reclaimable\":\"0B\"}]}");
+      // qits-3677's per-volume sizes, GET .../docker/volume-sizes.
+      case VOLUME_SIZES ->
+          ok(
+              request,
+              "{\"volumes\":[{\"name\":\"" + LEASE_VOLUME + "\",\"ownedBy\":\"label\","
+                  + "\"sizeBytes\":48000000,\"links\":1}]}");
     };
   }
 

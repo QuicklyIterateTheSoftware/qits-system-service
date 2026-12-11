@@ -1011,6 +1011,7 @@ class GoldenMasterRecordingTest {
           lease("listTargetVolumes", "GET", DOCKER + "/volumes", null),
           lease("inspectTargetVolume", "GET", DOCKER + "/volumes/{volumeName}", null),
           lease("targetDiskUsage", "GET", DOCKER + "/disk-usage", null),
+          lease("targetVolumeSizes", "GET", DOCKER + "/volume-sizes", null),
           // --- the warm images (qits-1955), as the operator ---
           call(
               ProviderStates.A_RELEASED_SLOT_IMAGE,
