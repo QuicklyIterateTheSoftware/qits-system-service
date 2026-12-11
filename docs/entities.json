@@ -273,6 +273,14 @@
           "dto" : "eu.wohlben.qits.system.targets.api.DockerDoor$Call",
           "kind" : "body",
           "cardinality" : "single"
+        },
+        {
+          "operationId" : "targetVolumeSizes",
+          "method" : "GET",
+          "path" : "/targets/{id}/docker/volume-sizes",
+          "dto" : "eu.wohlben.qits.system.targets.api.DockerDoor$Call",
+          "kind" : "body",
+          "cardinality" : "single"
         }
       ]
     },
@@ -930,6 +938,14 @@
           "operationId" : "targetDiskUsage",
           "method" : "GET",
           "path" : "/targets/{id}/docker/disk-usage",
+          "dto" : "eu.wohlben.qits.system.targets.api.DockerDoor$Call",
+          "kind" : "body",
+          "cardinality" : "single"
+        },
+        {
+          "operationId" : "targetVolumeSizes",
+          "method" : "GET",
+          "path" : "/targets/{id}/docker/volume-sizes",
           "dto" : "eu.wohlben.qits.system.targets.api.DockerDoor$Call",
           "kind" : "body",
           "cardinality" : "single"
