@@ -597,7 +597,9 @@ names all three options. `qits targets reset-mirror` asks it from the CLI.
   publishes nothing); `TargetOomKilled` when a
   target's node counter (`nodeOomKills`, else `kernelOomKills`) rose — `delta`, and the `projectIds`
   of the leases occupying it then, each the project's slug (qits-2956; its id when the slug cannot be
-  had); a first value is the baseline and a drop (a reboot) the new one;
+  had), and the `leaseIds` the same inventory credited with a kill (qits-3739; empty when none was —
+  the node's own processes, or a lease whose exit lands later; absent from an older payload, read as
+  empty); a first value is the baseline and a drop (a reboot) the new one;
   `TargetLoginChanged` on every sign-in change, `TargetConnectionChanged` when whether a target's
   runner serves it flips (a handover publishes nothing); `TargetDeleted` (qits-2022) once `DELETE
   /targets/{id}` decommissions a target — never for a 404 delete. Owners also reconcile from `GET

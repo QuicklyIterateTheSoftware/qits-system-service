@@ -117,9 +117,10 @@ public class TargetEvents {
   /**
    * {@link TargetOomKilled}: the target's node counter rose by {@code delta} (qits-1818), naming
    * each project by its slug (qits-2956). The slugs are resolved on the publisher's thread, as for
-   * a lease; a project whose slug cannot be had keeps its id.
+   * a lease; a project whose slug cannot be had keeps its id. {@code credited} are the leases the
+   * same inventory credited with a kill (qits-3739), named as {@code leaseIds}; none is an empty list.
    */
-  public void oomKilled(Targets.MemoryRecorded recorded) {
+  public void oomKilled(Targets.MemoryRecorded recorded, List<UUID> credited) {
     Target target = recorded.target();
     List<UUID> projects = recorded.projectIds();
     announce(
@@ -130,6 +131,7 @@ public class TargetEvents {
             target.kernelOomKills,
             recorded.delta(),
             projects.stream().map(UUID::toString).toList(),
+            credited == null ? List.of() : credited.stream().map(UUID::toString).toList(),
             Instant.now()),
         projects.isEmpty()
             ? UnaryOperator.identity()

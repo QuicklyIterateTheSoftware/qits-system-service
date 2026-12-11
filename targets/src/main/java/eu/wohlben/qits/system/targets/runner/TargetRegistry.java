@@ -564,7 +564,9 @@ public class TargetRegistry implements TargetPresence {
    * <p>The node's warn (qits-2502) names the leases this same {@link Leases#apply} call credited
    * with a kill ({@code Applied.credited()}), so a kill the node lost alone — docker, the runner,
    * buildkitd or another node process, or a lease whose exit lands in a later report — says so
-   * instead of naming nothing. A failed {@code apply} credits none.
+   * instead of naming nothing. A failed {@code apply} credits none. The same leases are the
+   * {@code TargetOomKilled}'s {@code leaseIds} (qits-3739), so the desk trigger built from it can
+   * name the lease whose processes died, not only the projects that were on the target.
    */
   public void onInventory(Session session, Inventory inventory) {
     List<Leases.Held> held = new ArrayList<>();
@@ -589,9 +591,23 @@ public class TargetRegistry implements TargetPresence {
       }
     }
     List<UUID> credited = List.of();
+    List<String> creditedNamed = List.of();
     try {
       Leases.Applied applied = leases.apply(session.targetId, held);
       credited = applied.credited();
+      // Each credited lease with its owner (qits-3739): a credited lease is always among the
+      // changed ones, which carry the rows.
+      List<UUID> creditedIds = credited;
+      creditedNamed =
+          creditedIds.stream()
+              .map(
+                  id ->
+                      applied.changed().stream()
+                          .filter(l -> id.equals(l.id))
+                          .findFirst()
+                          .map(l -> id + " (" + l.ownerApp + " " + l.ownerRef + ")")
+                          .orElse(id.toString()))
+              .toList();
       Targets.Quarantine quarantine = applied.quarantine();
       // A start failure that quarantined the target (qits-525) is this runner's to hear, as an
       // owner's end tells it through LeaseController: the frame, then an ack of 0 slots.
@@ -635,8 +651,8 @@ public class TargetRegistry implements TargetPresence {
               credited.isEmpty()
                   ? "no lease in this inventory (dockerd, the runner, buildkitd or another node"
                       + " process, or a lease whose exit lands in a later report)"
-                  : credited);
-          events.oomKilled(recorded);
+                  : creditedNamed);
+          events.oomKilled(recorded, credited);
         }
       } catch (RuntimeException e) {
         LOG.warnf("Target %s's memory was not recorded: %s", session.targetName, e.toString());

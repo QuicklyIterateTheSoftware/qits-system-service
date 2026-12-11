@@ -249,6 +249,11 @@ class TargetOomKillsTest {
       assertEquals(Set.of("alpha", second.toString()), Set.copyOf(killed.projectIds()));
       assertEquals(2, killed.projectIds().size(), "distinct: " + killed.projectIds());
       assertEquals("TargetOomKilled", killed.name());
+      // No lease in this inventory was credited (qits-3739): the node's kill names none, and says
+      // so with an empty list rather than leaving the field out.
+      assertEquals(List.of(), killed.leaseIds());
+      assertTrue(
+          eu.wohlben.qits.eventstream.control.CanonicalJson.payload(killed).contains("\"leaseIds\":[]"));
 
       // The host rebooted: the counter went down, which is a new baseline and no kill.
       runner.inventory(List.of(), List.of(), new NodeMemory(null, 2L, NODE_MAX, null, null));
@@ -348,6 +353,41 @@ class TargetOomKillsTest {
       assertNull(cleared.swapTotalBytes);
       assertNull(cleared.swapFreeBytes);
       assertNull(cleared.memoryPressureFullAvg300);
+    }
+  }
+
+  /**
+   * qits-3739: a process OOM-killed inside a lease's container rises that lease's cgroup count and
+   * the node's in the same inventory — the node's {@link TargetOomKilled} names the credited lease
+   * in {@code leaseIds}, and not the occupying lease that lost nothing.
+   */
+  @Test
+  void aNodeKillCreditedToALeaseNamesItsLease() throws Exception {
+    UUID project = UUID.randomUUID();
+    UUID hit = lease(LeaseState.RUNNING, project);
+    UUID spared = lease(LeaseState.RUNNING, project);
+    try (FakeTargetRunner runner = servingRunner()) {
+      runner.inventory(
+          List.of(running(hit, 0L, 0L, 64 * MIB, null), running(spared, 0L, 0L, 64 * MIB, null)),
+          List.of(),
+          new NodeMemory(4L, 7L, NODE_MAX, null, null));
+      until("the baseline", () -> TargetRows.reloadTarget(target).memoryReportedAt != null);
+      Thread.sleep(SETTLE.toMillis());
+      assertTrue(nodeEvents().isEmpty(), "a first report is the baseline: " + nodeEvents());
+
+      runner.inventory(
+          List.of(running(hit, 1L, 0L, 64 * MIB, null), running(spared, 0L, 0L, 64 * MIB, null)),
+          List.of(),
+          new NodeMemory(5L, 7L, NODE_MAX, null, null));
+      List<TargetOomKilled> events =
+          bus.await(TargetOomKilled.class, e -> e.targetId().equals(target), 1, SETTLE);
+      assertEquals(1, events.size(), events.toString());
+      TargetOomKilled killed = events.get(0);
+      assertEquals(1, killed.delta());
+      assertEquals(List.of(hit.toString()), killed.leaseIds());
+      assertTrue(
+          eu.wohlben.qits.eventstream.control.CanonicalJson.payload(killed)
+              .contains("\"leaseIds\":[\"" + hit + "\"]"));
     }
   }
 

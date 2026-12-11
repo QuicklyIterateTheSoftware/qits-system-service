@@ -219,6 +219,57 @@ class TargetEventsReflectionTest {
     assertEquals(Long.valueOf(12), back.kernelOomKills());
     assertEquals(2, back.delta());
     assertEquals(java.util.List.of(project), back.projectIds());
+    assertEquals(java.util.List.of(), back.leaseIds());
+  }
+
+  /**
+   * qits-3739: {@code leaseIds} bind back as themselves, a payload from before them (no {@code
+   * leaseIds}) binds as an empty list, and every field an older consumer reads is still on the
+   * payload unchanged — the new one is only added beside them.
+   */
+  @Test
+  void targetOomKilledLeaseIdsAreWireCompatible() {
+    java.util.UUID target = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+    String lease = "00000000-0000-4000-8000-000000000002";
+    TargetOomKilled out =
+        new TargetOomKilled(
+            target,
+            "runner-1",
+            4L,
+            12L,
+            1,
+            java.util.List.of("qits"),
+            java.util.List.of(lease),
+            java.time.Instant.parse("2026-12-11T09:00:00Z"));
+
+    EventEnvelope envelope = EventEnvelope.of(out);
+    String payload = eu.wohlben.qits.eventstream.control.CanonicalJson.payload(out);
+    for (String old :
+        java.util.List.of(
+            "\"targetId\":\"" + target + "\"",
+            "\"targetName\":\"runner-1\"",
+            "\"nodeOomKills\":4",
+            "\"kernelOomKills\":12",
+            "\"delta\":1",
+            "\"projectIds\":[\"qits\"]")) {
+      assertTrue(payload.contains(old), old + " in " + payload);
+    }
+    assertTrue(payload.contains("\"leaseIds\":[\"" + lease + "\"]"), payload);
+
+    TargetOomKilled back =
+        eu.wohlben.qits.eventstream.control.CanonicalJson.payloadTo(
+            envelope.payload(), TargetOomKilled.class);
+    assertEquals(java.util.List.of(lease), back.leaseIds());
+
+    // A producer before qits-3739 sent no leaseIds: it binds, as none.
+    com.fasterxml.jackson.databind.node.ObjectNode older =
+        (com.fasterxml.jackson.databind.node.ObjectNode)
+            eu.wohlben.qits.eventstream.control.CanonicalJson.parse(payload);
+    older.remove("leaseIds");
+    TargetOomKilled fromOlder =
+        eu.wohlben.qits.eventstream.control.CanonicalJson.payloadTo(older.toString(), TargetOomKilled.class);
+    assertEquals(java.util.List.of(), fromOlder.leaseIds());
+    assertEquals(java.util.List.of("qits"), fromOlder.projectIds());
   }
 
   /**

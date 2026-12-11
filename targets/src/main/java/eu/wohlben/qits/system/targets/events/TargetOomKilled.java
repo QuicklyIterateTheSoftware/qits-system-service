@@ -19,6 +19,12 @@ import java.util.UUID;
  * every event names a project by; a project whose slug cannot be had keeps its id, so a kill is
  * never announced without the projects it may have hit.
  *
+ * <p>{@code leaseIds} (qits-3739) are the leases the same inventory credited with a kill — each one
+ * whose own cgroup {@code memory.events} oom_kill count rose (its children included) or that docker
+ * reports OOMKilled. Empty when no lease was credited: the kill was the node's own (dockerd, the
+ * runner, buildkitd), or the lease's exit lands in a later report. A payload from before qits-3739
+ * has no {@code leaseIds} and binds as empty; a consumer that does not know the field ignores it.
+ *
  * <p>{@code targetName}, not {@code name}: a component named {@code name} would shadow {@link
  * QitsEvent#name()} — see {@link TargetConnectionChanged}.
  */
@@ -30,6 +36,7 @@ public record TargetOomKilled(
     Long kernelOomKills,
     long delta,
     List<String> projectIds,
+    List<String> leaseIds,
     Instant occurredAt)
     implements QitsEvent {
 
@@ -38,6 +45,7 @@ public record TargetOomKilled(
       eventId = Ids.newId();
     }
     projectIds = projectIds == null ? List.of() : List.copyOf(projectIds);
+    leaseIds = leaseIds == null ? List.of() : List.copyOf(leaseIds);
   }
 
   /** The constructor a publisher uses: the facts, with the identity taken care of. */
@@ -48,13 +56,43 @@ public record TargetOomKilled(
       Long kernelOomKills,
       long delta,
       List<String> projectIds,
+      List<String> leaseIds,
       Instant occurredAt) {
-    this(null, targetId, targetName, nodeOomKills, kernelOomKills, delta, projectIds, occurredAt);
+    this(
+        null,
+        targetId,
+        targetName,
+        nodeOomKills,
+        kernelOomKills,
+        delta,
+        projectIds,
+        leaseIds,
+        occurredAt);
+  }
+
+  /** The publisher's constructor before qits-3739: no lease credited. */
+  public TargetOomKilled(
+      UUID targetId,
+      String targetName,
+      Long nodeOomKills,
+      Long kernelOomKills,
+      long delta,
+      List<String> projectIds,
+      Instant occurredAt) {
+    this(targetId, targetName, nodeOomKills, kernelOomKills, delta, projectIds, List.of(), occurredAt);
   }
 
   /** This event naming {@code projectIds} instead, its identity kept. */
   public TargetOomKilled withProjectIds(List<String> projectIds) {
     return new TargetOomKilled(
-        eventId, targetId, targetName, nodeOomKills, kernelOomKills, delta, projectIds, occurredAt);
+        eventId,
+        targetId,
+        targetName,
+        nodeOomKills,
+        kernelOomKills,
+        delta,
+        projectIds,
+        leaseIds,
+        occurredAt);
   }
 }
